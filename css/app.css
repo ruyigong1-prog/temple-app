@@ -81,3 +81,8 @@ body.locked .top, body.locked main { display: none; }
   .roster:last-child { break-after: auto; }
   .roster h1 { font-size: 18px; text-align: center; }
 }
+.reg { max-width: 720px; }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; }
+.lamps { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.span { grid-column: 1 / -1; }
+nav .count { background: #f2c14e; color: var(--red); border-radius: 10px; padding: 0 6px; margin-left: 4px; font-size: 12px; }
