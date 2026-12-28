@@ -416,6 +416,61 @@
       }), '這段期間沒有收款');
   };
 
+  // ---------- 信徒線上登記 ----------
+  function pendingApps() {
+    return S.all('applications').filter(function (a) { return a.status === 'pending'; }).sort(function (a, b) { return a.createdAt.localeCompare(b.createdAt); });
+  }
+  function digits(s) { return String(s || '').replace(/\D/g, ''); }
+  // 同名且（電話相同或生日相同）視為同一位
+  function findBeliever(p, app) {
+    return S.all('believers').find(function (b) {
+      return b.name === p.name && (digits(b.mobile) === digits(app.phone) || digits(b.phone) === digits(app.phone) || (p.bY && b.bCal === p.bCal && b.bY === p.bY && b.bM === p.bM && b.bD === p.bD));
+    });
+  }
+  function regUrl() { return new URL('register.html', location.href.split('#')[0]).href; }
+  pages.online = function () {
+    var list = pendingApps();
+    var head = '<h1>線上登記</h1>';
+    if (!S.cloud) return head + '<p class="empty">雲端版才有線上登記</p>';
+    head += settings().regOpen
+      ? '<p class="banner">已開放。把這個連結傳給信徒：<br><a href="' + esc(regUrl()) + '" target="_blank" rel="noopener">' + esc(regUrl()) + '</a><br><button data-act="copyReg">複製連結</button></p>'
+      : '<p class="banner">目前未開放。請到 <a href="#/settings">設定</a> 勾選「開放信徒線上登記」。</p>';
+    return head + (list.length ? list.map(function (a) {
+      return '<article class="consult"><p><b>' + esc(a.contact) + '</b>　' + esc(a.phone) + '　<span class="tag">' + yearLabel(a.year) + '</span><span class="tag">編號 ' + esc(a.code) + '</span></p><p class="muted">' + esc(a.address) + '　' + roc(a.createdAt.slice(0, 10)) + ' 送出</p>' +
+        table(['點燈人', '生日', '燈別', ''], a.people.map(function (p) {
+          return '<tr><td>' + esc(p.name) + '</td><td>' + esc(lunarText(p) || '未填') + '</td><td>' + p.lamps.map(function (t) { return esc(typeName(t)); }).join('、') + '</td><td>' + (findBeliever(p, a) ? '<span class="tag ok">已有資料</span>' : '<span class="tag">新信徒</span>') + '</td></tr>';
+        })) + (a.note ? '<p>備註：' + esc(a.note) + '</p>' : '') +
+        '<p><button class="primary" data-act="approve" data-id="' + esc(a.id) + '">確認，建立點燈</button><button class="danger" data-act="reject" data-id="' + esc(a.id) + '">不受理</button></p></article>';
+    }).join('') : '<p class="empty">沒有待確認的登記</p>');
+  };
+  function approve(id) {
+    var a = S.get('applications', id);
+    if (!a || a.status !== 'pending') return;
+    var found = a.people.map(function (p) { return findBeliever(p, a); });
+    var known = found.find(Boolean);
+    var familyId = (known && (known.familyId || known.id)) || null;
+    var ops = [], lampIds = [], skipped = 0, seen = new Set();
+    a.people.forEach(function (p, i) {
+      var b = found[i], bid = b ? b.id : S.uid() + i;
+      if (!familyId) familyId = bid;
+      if (!b) ops.push(['believers', { id: bid, name: p.name, gender: p.gender, mobile: a.phone, phone: '', address: a.address, relation: '', note: '', hour: p.hour, bCal: p.bCal, bY: p.bY, bM: p.bM, bD: p.bD, bLeap: p.bLeap, familyId: a.people.length > 1 || known ? familyId : null }]);
+      p.lamps.forEach(function (t) {
+        var type = S.get('lampTypes', t), key = bid + '|' + t;
+        if (!type) return;
+        if (seen.has(key) || hasLamp(bid, t, a.year)) { skipped++; return; }
+        seen.add(key);
+        var lid = S.uid() + lampIds.length;
+        lampIds.push(lid);
+        ops.push(['lamps', { id: lid, believerId: bid, typeId: t, year: a.year, amount: Number(type.price) || 0, date: today() }]);
+      });
+    });
+    if (known && !known.familyId && a.people.length > 1) ops.push(['believers', { id: known.id, familyId: familyId }]);
+    ops.push(['applications', { id: id, status: 'done' }]);
+    S.putMany(ops);
+    if (skipped) alert(skipped + ' 盞已經登記過，略過');
+    if (lampIds.length) payForm(lampIds);
+  }
+
   // ---------- 匯入 ----------
   var IMPORT_FIELDS = [['name', '姓名', /姓名|名字|信徒|大德/], ['gender', '性別', /性別/], ['mobile', '手機', /手機|行動/], ['phone', '市話', /電話|市話/], ['address', '地址', /地址|住址/],
     ['lunar', '農曆生日', /農曆|生辰/], ['solar', '國曆生日', /國曆|陽曆|出生|生日/], ['hour', '時辰', /時辰|出生時/], ['family', '戶號／戶名（同值視為一家）', /戶/], ['relation', '稱謂', /稱謂|關係/], ['note', '備註', /備註|附註/]];
@@ -480,7 +535,8 @@
   // ---------- 設定 ----------
   pages.settings = function () {
     var t = settings(), conflicts = S.conflicts();
-    var html = '<h1>設定</h1><h2>宮廟資料（印在收據上）</h2><form id="temple" class="grid">' + field('宮廟名稱', 'name', t.name) + field('電話', 'phone', t.phone) + field('地址', 'address', t.address, 'class="addr"') + '<div><button class="primary">儲存</button></div></form>' +
+    var html = '<h1>設定</h1><h2>宮廟資料（印在收據上）</h2><form id="temple" class="grid">' + field('宮廟名稱', 'name', t.name) + field('電話', 'phone', t.phone) + field('地址', 'address', t.address, 'class="addr"') +
+      (S.cloud ? '<label class="check"><input type="checkbox" name="regOpen"' + (t.regOpen ? ' checked' : '') + '>開放信徒線上登記</label>' + field('線上登記的繳費說明（例：請於 7 日內至宮內繳費）', 'regNote', t.regNote, 'class="addr" maxlength="200"') : '') + '<div><button class="primary">儲存</button></div></form>' +
       '<div class="head"><h2>燈種與金額</h2><button data-act="newType">＋ 新增燈種</button></div>' +
       table(['燈種', '金額', '狀態', ''], lampTypes().map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + money(x.price) + '</td><td>' + (x.off ? '停用' : '使用中') + '</td><td><button class="ghost small" data-act="editType" data-id="' + esc(x.id) + '">修改</button></td></tr>'; })) +
       '<h2>備份</h2><p class="muted">' + (S.cloud ? '資料存在雲端硬碟，每天自動備份；這裡可另外下載一份。' : '目前資料只存在這台電腦的瀏覽器裡。清除瀏覽資料或電腦故障會遺失，請定期下載備份。') + '</p>' +
@@ -532,6 +588,9 @@
   }
 
   var actions = {
+    approve: approve,
+    reject: function (id) { if (confirm('不受理這筆登記？（不會建立任何資料，請自行通知對方）')) S.put('applications', { id: id, status: 'rejected' }); },
+    copyReg: function () { navigator.clipboard.writeText(regUrl()).then(function () { alert('已複製'); }); },
     newBeliever: function () { believerForm(); },
     editBeliever: function (id) { believerForm(S.get('believers', id)); },
     addFamily: function (id) { believerForm(null, { familyOf: S.get('believers', id) }); },
@@ -596,6 +655,9 @@
       a.classList.toggle('on', on);
     });
     $('nav a[href="#/consults"]').hidden = !canConsult();
+    var n = pendingApps().length;
+    $('#pendingCount').hidden = !n;
+    $('#pendingCount').textContent = n;
   }
   function refreshList() {
     var name = location.hash.split('/')[1], el = $('#list');
@@ -630,7 +692,9 @@
   document.addEventListener('submit', function (e) {
     if (e.target.id !== 'temple') return;
     e.preventDefault();
-    S.put('settings', Object.assign({ id: 'temple' }, Object.fromEntries(new FormData(e.target))));
+    var v = Object.fromEntries(new FormData(e.target));
+    v.regOpen = !!v.regOpen;
+    S.put('settings', Object.assign({ id: 'temple' }, v));
     alert('已儲存');
   });
 
