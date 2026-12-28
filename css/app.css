@@ -89,3 +89,4 @@ nav .count { background: #f2c14e; color: var(--red); border-radius: 10px; paddin
 .logo { display: block; margin: 0 auto 8px; }
 .reg h1 { text-align: center; }
 .brand { display: flex; padding: 4px 4px 4px 0; }
+img.logo { height: auto; }
