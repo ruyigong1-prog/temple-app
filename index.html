@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#8c1c13">
+<title>宮廟服務管理</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <nav>
+    <a href="#/home">首頁</a>
+    <a href="#/believers">信徒資料</a>
+    <a href="#/consults">問事記錄</a>
+    <a href="#/lamps">點燈登記</a>
+    <a href="#/renew">續燈提醒</a>
+    <a href="#/money">收費帳款</a>
+    <a href="#/import">匯入</a>
+    <a href="#/settings">設定</a>
+  </nav>
+  <span id="sync" class="sync"></span>
+</header>
+<main id="main">載入中…</main>
+<section id="login" hidden>
+  <h1>宮廟服務管理</h1>
+  <p>請用管理員已加入名單的 Google 帳號登入</p>
+  <div id="gbtn"></div>
+  <p id="loginMsg" role="alert"></p>
+</section>
+<div id="print"></div>
+<script src="config.js"></script>
+<script src="js/calendar.js"></script>
+<script src="js/xlsx.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
