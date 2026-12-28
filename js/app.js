@@ -1,0 +1,691 @@
+/* 畫面：首頁、信徒、問事、點燈、續燈提醒、收費統計、匯入、設定 */
+(function () {
+  'use strict';
+  var S = window.Store, C = window.Cal;
+  var $ = function (s, el) { return (el || document).querySelector(s); };
+  var $$ = function (s, el) { return Array.from((el || document).querySelectorAll(s)); };
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function money(n) { return '$' + Number(n || 0).toLocaleString('zh-TW'); }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function today() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function roc(iso) { if (!iso) return ''; var p = iso.split('-'); return (+p[0] - 1911) + '/' + p[1] + '/' + p[2]; }
+  function byZh(f) { return function (a, b) { return String(f(a) || '').localeCompare(String(f(b) || ''), 'zh-Hant'); }; }
+
+  var DEFAULT_LAMPS = [['guangming', '光明燈', 600], ['taisui', '太歲燈', 600], ['caili', '財利燈', 600], ['yaoshi', '藥師燈', 600], ['yinyuan', '姻緣燈', 600]];
+  var CATEGORIES = ['運途', '事業', '財運', '健康', '感情婚姻', '家宅', '學業考試', '收驚祭改', '其他'];
+  var view = { q: '', year: null, type: '', paid: '', cq: '', from: today(), to: today() };
+
+  function settings() { return S.get('settings', 'temple') || { name: '' }; }
+  function lampTypes() {
+    var list = S.all('lampTypes');
+    return list.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+  }
+  function typeName(id) { var t = S.get('lampTypes', id); return t ? t.name : '（已刪除燈種）'; }
+  function canConsult() { return !S.cloud || !!(S.auth.me() && S.auth.me().consult); }
+  function isAdmin() { return !S.cloud || !!(S.auth.me() && S.auth.me().role === 'admin'); }
+  function defaultYear() {
+    var l = C.todayLunar();
+    return l.m >= 11 ? l.y + 1 : l.y; // 農曆 11 月起通常開始登記隔年的燈
+  }
+  function yearLabel(y) { return (y - 1911) + ' ' + C.ganzhi(y) + '年'; }
+  function yearOptions(sel) {
+    var base = C.todayLunar().y, set = new Set([base - 1, base, base + 1, sel]);
+    S.all('lamps').forEach(function (l) { set.add(l.year); });
+    return Array.from(set).sort().map(function (y) { return '<option value="' + y + '"' + (y === sel ? ' selected' : '') + '>' + yearLabel(y) + '</option>'; }).join('');
+  }
+
+  // ---------- 信徒資料 ----------
+  function birth(b) {
+    if (!b || !b.bY || !b.bM || !b.bD) return null;
+    var solar, lunar;
+    if (b.bCal === 'lunar') { lunar = { y: b.bY, m: b.bM, d: b.bD, leap: !!b.bLeap }; solar = C.lunarToSolar(b.bY, b.bM, b.bD, b.bLeap); }
+    else { solar = { y: b.bY, m: b.bM, d: b.bD }; lunar = C.solarToLunar(b.bY, b.bM, b.bD); }
+    return lunar ? { solar: solar, lunar: lunar } : null;
+  }
+  var cache = new Map();
+  function birthOf(b) {
+    var k = [b.bCal, b.bY, b.bM, b.bD, b.bLeap].join();
+    if (!cache.has(k)) cache.set(k, birth(b));
+    return cache.get(k);
+  }
+  function lunarText(b) {
+    var x = birthOf(b);
+    if (!x) return '';
+    return '農曆 ' + (x.lunar.y - 1911) + '年' + (x.lunar.leap ? '閏' : '') + x.lunar.m + '月' + x.lunar.d + '日' + (b.hour ? ' ' + b.hour : '');
+  }
+  function solarText(b) { var x = birthOf(b); return x && x.solar ? '國曆 ' + (x.solar.y - 1911) + '/' + x.solar.m + '/' + x.solar.d : ''; }
+  function ageTags(b, year) {
+    var x = birthOf(b);
+    if (!x) return '';
+    var t = C.taisui(x.lunar.y, year);
+    return '<span class="tag">屬' + C.animal(x.lunar.y) + '</span><span class="tag">虛歲 ' + (year - x.lunar.y + 1) + '</span>' +
+      (t.length ? '<span class="tag warn">' + t.join('') + '太歲</span>' : '');
+  }
+  function family(b) {
+    if (!b.familyId) return [b];
+    return S.all('believers').filter(function (x) { return x.familyId === b.familyId; })
+      .sort(function (a, c) { return (a.id === a.familyId ? 0 : 1) - (c.id === c.familyId ? 0 : 1) || String(a.createdAt).localeCompare(String(c.createdAt)); });
+  }
+  function matches(b, q) {
+    if (!q) return true;
+    var hay = [b.name, b.mobile, b.phone, b.address, b.note].join(' ').toLowerCase();
+    return q.toLowerCase().split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0 || hay.replace(/[-\s]/g, '').indexOf(w.replace(/-/g, '')) >= 0; });
+  }
+  function believerName(id) { var b = S.get('believers', id); return b ? b.name : '（已刪除）'; }
+  function link(id) { return S.get('believers', id) ? '<a href="#/believer/' + esc(id) + '">' + esc(believerName(id)) + '</a>' : esc(believerName(id)); }
+
+  // ---------- 共用元件 ----------
+  function modal(title, body, onSubmit, submitText) {
+    var d = document.createElement('dialog');
+    d.innerHTML = '<form method="dialog"><h2>' + esc(title) + '</h2><div class="body">' + body + '</div><p class="err" role="alert"></p><div class="actions"><button type="button" class="ghost" data-close>取消</button>' + (onSubmit ? '<button class="primary">' + esc(submitText || '儲存') + '</button>' : '') + '</div></form>';
+    document.body.appendChild(d);
+    var close = function () { d.close(); d.remove(); };
+    $('[data-close]', d).onclick = close;
+    d.addEventListener('cancel', function () { setTimeout(function () { d.remove(); }); });
+    $('form', d).onsubmit = function (e) {
+      e.preventDefault();
+      var err = onSubmit && onSubmit(Object.fromEntries(new FormData(e.target)), d);
+      if (err) $('.err', d).textContent = err; else close();
+    };
+    d.showModal();
+    return d;
+  }
+  function field(label, name, value, attrs) { return '<label>' + label + '<input name="' + name + '" value="' + esc(value) + '" ' + (attrs || '') + '></label>'; }
+  function select(label, name, options, value) {
+    return '<label>' + label + '<select name="' + name + '">' + options.map(function (o) {
+      var v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o;
+      return '<option value="' + esc(v) + '"' + (String(v) === String(value == null ? '' : value) ? ' selected' : '') + '>' + esc(t) + '</option>';
+    }).join('') + '</select></label>';
+  }
+  function area(label, name, value, rows) { return '<label class="wide">' + label + '<textarea name="' + name + '" rows="' + (rows || 3) + '">' + esc(value) + '</textarea></label>'; }
+  function table(head, rows, empty) {
+    if (!rows.length) return '<p class="empty">' + (empty || '目前沒有資料') + '</p>';
+    return '<div class="scroll"><table><thead><tr>' + head.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+  }
+  function download(name, text, type) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: type }));
+    a.download = name;
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  function csv(name, rows) {
+    download(name, '﻿' + rows.map(function (r) {
+      return r.map(function (c) {
+        var s = String(c == null ? '' : c);
+        if (/^[=+\-@]/.test(s)) s = "'" + s; // 避免 Excel 把內容當公式
+        return '"' + s.replace(/"/g, '""') + '"';
+      }).join(',');
+    }).join('\r\n'), 'text/csv;charset=utf-8');
+  }
+  function printHtml(html) { $('#print').innerHTML = html; window.print(); }
+
+  // ---------- 信徒表單 ----------
+  function believerForm(b, opts) {
+    b = b || {}; opts = opts || {};
+    var familyOf = opts.familyOf;
+    if (familyOf) b = { address: familyOf.address, phone: familyOf.phone };
+    var hourOpts = C.HOURS.map(function (h) { return [h, h || '不詳']; });
+    var d = modal(b.id ? '修改信徒資料' : familyOf ? '新增 ' + familyOf.name + ' 的家人' : '新增信徒',
+      '<div class="grid">' + field('姓名 *', 'name', b.name, 'required') + select('性別', 'gender', [['', '未填'], ['男', '男'], ['女', '女']], b.gender) +
+      field('手機', 'mobile', b.mobile, 'inputmode="tel"') + field('市話', 'phone', b.phone, 'inputmode="tel"') +
+      field('地址', 'address', b.address, 'class="addr"') +
+      (familyOf ? field('稱謂（與戶長關係）', 'relation', '') : field('稱謂（戶長、配偶、子…）', 'relation', b.relation)) + '</div>' +
+      '<fieldset><legend>生日</legend><div class="grid four">' +
+      select('曆法', 'bCal', [['lunar', '農曆'], ['solar', '國曆']], b.bCal || 'lunar') +
+      field('年（民國或西元）', 'bY', b.bY ? b.bY - 1911 : '', 'inputmode="numeric"') +
+      field('月', 'bM', b.bM, 'inputmode="numeric"') + field('日', 'bD', b.bD, 'inputmode="numeric"') +
+      select('時辰', 'hour', hourOpts, b.hour) +
+      '<label class="check"><input type="checkbox" name="bLeap"' + (b.bLeap ? ' checked' : '') + '>閏月</label></div><p class="hint" data-preview></p></fieldset>' +
+      area('備註', 'note', b.note, 2),
+      function (v) {
+        var p = readBirth(v);
+        if (p.error) return p.error;
+        var rec = Object.assign({ id: b.id }, { name: v.name.trim(), gender: v.gender, mobile: v.mobile.trim(), phone: v.phone.trim(), address: v.address.trim(), relation: v.relation.trim(), note: v.note.trim(), hour: v.hour }, p.value);
+        if (!rec.name) return '請填姓名';
+        if (!rec.id) rec.id = S.uid();
+        if (familyOf) {
+          rec.familyId = familyOf.familyId || familyOf.id;
+          var list = [['believers', rec]];
+          if (!familyOf.familyId) list.push(['believers', { id: familyOf.id, familyId: familyOf.id }]);
+          S.putMany(list);
+        } else S.put('believers', rec);
+        if (!b.id && !familyOf) location.hash = '#/believer/' + rec.id;
+      });
+    var preview = function () {
+      var p = readBirth(Object.fromEntries(new FormData($('form', d))));
+      var x = p.value && birth(p.value);
+      $('[data-preview]', d).textContent = p.error ? p.error : x ? '農曆 ' + (x.lunar.y - 1911) + '年' + (x.lunar.leap ? '閏' : '') + x.lunar.m + '月' + x.lunar.d + '日（屬' + C.animal(x.lunar.y) + '）' + (x.solar ? '＝國曆 ' + (x.solar.y - 1911) + '年' + x.solar.m + '月' + x.solar.d + '日' : '') : '';
+    };
+    $('form', d).addEventListener('input', preview);
+    preview();
+  }
+  function readBirth(v) {
+    var none = { value: { bCal: v.bCal, bY: null, bM: null, bD: null, bLeap: false } };
+    var y = String(v.bY).trim(), m = String(v.bM).trim(), d = String(v.bD).trim();
+    if (!y && !m && !d) return none;
+    if (!(+y > 0 && +m >= 1 && +m <= 12 && +d >= 1 && +d <= 31)) return { error: '生日的年、月、日要一起填（或全部留空）' };
+    var val = { bCal: v.bCal, bY: +y < 1000 ? +y + 1911 : +y, bM: +m, bD: +d, bLeap: v.bCal === 'lunar' && !!v.bLeap };
+    var x = birth(val);
+    if (!x || !x.solar || (val.bCal === 'solar' && !C.validSolar(val.bY, val.bM, val.bD))) return { error: '這個日期不存在（請確認大小月或閏月）' };
+    return { value: val };
+  }
+
+  // ---------- 問事表單 ----------
+  function consultForm(c, believerId) {
+    c = c || { date: today(), believerId: believerId };
+    var people = S.all('believers').sort(byZh(function (b) { return b.name; }));
+    modal(c.id ? '修改問事記錄' : '新增問事記錄',
+      '<div class="grid">' + select('信徒 *', 'believerId', [['', '請選擇']].concat(people.map(function (b) { return [b.id, b.name + (b.mobile ? '（' + b.mobile + '）' : b.address ? '（' + b.address + '）' : '')]; })), c.believerId) +
+      field('日期', 'date', c.date, 'type="date" required') + select('類別', 'category', CATEGORIES, c.category) +
+      field('主神／服務人員', 'staff', c.staff) + '</div>' +
+      area('請示事項', 'question', c.question) + area('神明指示／處理方式', 'answer', c.answer, 4) +
+      '<div class="grid">' + field('追蹤日期（回訪、還願、祭改）', 'followDate', c.followDate, 'type="date"') +
+      '<label class="check"><input type="checkbox" name="done"' + (c.done ? ' checked' : '') + '>追蹤已完成</label></div>',
+      function (v) {
+        if (!v.believerId) return '請選擇信徒（新信徒請先到「信徒資料」新增）';
+        v.done = !!v.done;
+        S.put('consults', Object.assign({ id: c.id }, v));
+      });
+  }
+  function consultCard(c, showName) {
+    return '<article class="consult"><header><b>' + roc(c.date) + '</b>' + (showName ? ' ' + link(c.believerId) : '') + ' <span class="tag">' + esc(c.category) + '</span>' +
+      (c.staff ? ' <span class="muted">' + esc(c.staff) + '</span>' : '') +
+      (c.followDate ? ' <span class="tag ' + (c.done ? '' : 'warn') + '">追蹤 ' + roc(c.followDate) + (c.done ? ' ✓' : '') + '</span>' : '') +
+      '<button class="ghost small" data-consult="' + esc(c.id) + '">修改</button></header>' +
+      (c.question ? '<p><span class="muted">請示</span> ' + esc(c.question) + '</p>' : '') +
+      (c.answer ? '<p><span class="muted">指示</span> ' + esc(c.answer) + '</p>' : '') + '</article>';
+  }
+
+  // ---------- 點燈 ----------
+  function lampsOf(year) { return S.all('lamps').filter(function (l) { return l.year === year; }); }
+  function hasLamp(bid, typeId, year) { return S.all('lamps').some(function (l) { return l.believerId === bid && l.typeId === typeId && l.year === year; }); }
+
+  function lampForm(person, preset) {
+    var members = family(person), types = lampTypes().filter(function (t) { return !t.off; });
+    var year = view.year;
+    var d = modal('點燈登記',
+      '<label>點燈年度<select name="year">' + yearOptions(year) + '</select></label>' +
+      '<div class="scroll"><table class="matrix"><thead><tr><th>姓名</th>' + types.map(function (t) { return '<th>' + esc(t.name) + '<br><small>' + money(t.price) + '</small></th>'; }).join('') + '</tr></thead><tbody></tbody></table></div><p class="total" data-total></p>',
+      function (v, dlg) {
+        var y = +v.year;
+        var list = $$('input[data-b]:checked:not(:disabled)', dlg).map(function (i) {
+          var t = S.get('lampTypes', i.dataset.t);
+          return ['lamps', { believerId: i.dataset.b, typeId: t.id, year: y, amount: Number(t.price) || 0, date: today() }];
+        });
+        if (!list.length) return '請至少勾選一盞燈';
+        var made = S.putMany(list);
+        view.year = y;
+        setTimeout(function () { payForm(made.map(function (l) { return l.id; })); });
+      }, '登記');
+    function fill() {
+      var y = +$('[name=year]', d).value;
+      $('tbody', d).innerHTML = members.map(function (m) {
+        var x = birthOf(m), ts = x ? C.taisui(x.lunar.y, y) : [];
+        return '<tr><th>' + esc(m.name) + ' ' + (ts.length ? '<span class="tag warn">' + ts.join('') + '太歲</span>' : '') + '</th>' + types.map(function (t) {
+          var done = hasLamp(m.id, t.id, y);
+          var on = !done && preset && preset.some(function (p) { return p[0] === m.id && p[1] === t.id; });
+          return '<td><input type="checkbox" aria-label="' + esc(m.name + ' ' + t.name) + '" data-b="' + esc(m.id) + '" data-t="' + esc(t.id) + '"' + (done ? ' checked disabled title="已登記"' : on ? ' checked' : '') + '></td>';
+        }).join('') + '</tr>';
+      }).join('');
+      total();
+    }
+    function total() {
+      var on = $$('input[data-b]:checked:not(:disabled)', d);
+      var sum = on.reduce(function (n, i) { return n + (Number(S.get('lampTypes', i.dataset.t).price) || 0); }, 0);
+      $('[data-total]', d).textContent = '本次 ' + on.length + ' 盞，合計 ' + money(sum);
+    }
+    $('[name=year]', d).onchange = fill;
+    $('tbody', d).addEventListener('change', total);
+    fill();
+  }
+
+  // ---------- 收款與收據 ----------
+  function nextReceiptNo(year) {
+    var prefix = String(year - 1911);
+    var max = S.all('receipts').concat().reduce(function (n, r) {
+      return r.no && r.no.indexOf(prefix + '-') === 0 ? Math.max(n, +r.no.split('-')[1] || 0) : n;
+    }, 0);
+    return prefix + '-' + String(max + 1).padStart(4, '0');
+  }
+  function payForm(ids) {
+    var lamps = ids.map(function (i) { return S.get('lamps', i); }).filter(function (l) { return l && !l.receiptId; });
+    if (!lamps.length) return;
+    var sum = lamps.reduce(function (n, l) { return n + l.amount; }, 0);
+    var payer = S.get('believers', lamps[0].believerId);
+    modal('收款開收據',
+      '<ul class="lines">' + lamps.map(function (l) { return '<li>' + esc(believerName(l.believerId)) + '　' + esc(typeName(l.typeId)) + '<span>' + money(l.amount) + '</span></li>'; }).join('') + '</ul><p class="total">應收 ' + money(sum) + '</p>' +
+      '<div class="grid">' + field('繳款人', 'payer', payer && payer.name, 'required') + select('付款方式', 'method', ['現金', '轉帳', '其他'], '現金') +
+      field('實收金額', 'total', sum, 'type="number" min="0" required') + field('收款日期', 'date', today(), 'type="date" required') + '</div>' +
+      '<label class="check"><input type="checkbox" name="print" checked>儲存後列印收據</label><p class="hint">還沒收到錢就按「取消」，燈已登記為「未收款」。</p>',
+      function (v) {
+        var rid = S.uid(), y = lamps[0].year;
+        var rec = { id: rid, no: nextReceiptNo(y), year: y, date: v.date, payer: v.payer.trim(), method: v.method, total: Number(v.total) || 0,
+          items: lamps.map(function (l) { return { name: believerName(l.believerId), type: typeName(l.typeId), amount: l.amount, lampId: l.id }; }) };
+        S.putMany([['receipts', rec]].concat(lamps.map(function (l) { return ['lamps', { id: l.id, receiptId: rid }]; })));
+        if (v.print) setTimeout(function () { printReceipt(rid); }, 100);
+      }, '確認收款');
+  }
+  function printReceipt(id) {
+    var r = S.get('receipts', id), t = settings();
+    if (!r) return;
+    printHtml('<div class="receipt"><h1>' + esc(t.name || '（請到設定填寫宮廟名稱）') + '</h1><p class="center">' + esc([t.address, t.phone].filter(Boolean).join('　')) + '</p>' +
+      '<h2>點燈收據' + (r.void ? '（已作廢）' : '') + '</h2><p class="row"><span>編號 ' + esc(r.no) + '</span><span>日期 ' + roc(r.date) + '</span></p>' +
+      '<p class="row"><span>繳款人 ' + esc(r.payer) + '</span><span>' + yearLabel(r.year) + '</span></p>' +
+      '<table><thead><tr><th>姓名</th><th>燈別</th><th>金額</th></tr></thead><tbody>' + r.items.map(function (i) { return '<tr><td>' + esc(i.name) + '</td><td>' + esc(i.type) + '</td><td>' + money(i.amount) + '</td></tr>'; }).join('') +
+      '</tbody></table><p class="total">實收 ' + money(r.total) + '（' + esc(r.method) + '）</p><p class="sign">經手人：＿＿＿＿＿＿　　宮廟章：</p></div>');
+  }
+  function printRoster(year, typeId) {
+    var t = settings();
+    var types = typeId ? lampTypes().filter(function (x) { return x.id === typeId; }) : lampTypes();
+    var html = types.map(function (type) {
+      var list = lampsOf(year).filter(function (l) { return l.typeId === type.id; })
+        .map(function (l) { return { l: l, b: S.get('believers', l.believerId) || { name: '（已刪除）' } }; })
+        .sort(function (a, b) { return String(a.l.createdAt).localeCompare(String(b.l.createdAt)); });
+      if (!list.length) return '';
+      return '<section class="roster"><h1>' + esc(t.name) + '　' + yearLabel(year) + '　' + esc(type.name) + '名冊</h1><table><thead><tr><th>序</th><th>姓名</th><th>農曆生日</th><th>生肖／虛歲</th><th>地址</th><th>收款</th></tr></thead><tbody>' +
+        list.map(function (x, i) {
+          var bx = birthOf(x.b);
+          return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.b.name) + '</td><td>' + esc(lunarText(x.b).replace('農曆 ', '')) + '</td><td>' + (bx ? C.animal(bx.lunar.y) + '／' + (year - bx.lunar.y + 1) : '') + '</td><td>' + esc(x.b.address) + '</td><td>' + (x.l.receiptId ? '✓' : '') + '</td></tr>';
+        }).join('') + '</tbody></table></section>';
+    }).join('');
+    if (!html) return alert('這個年度還沒有點燈資料');
+    printHtml(html);
+  }
+
+  // 去年有點、今年還沒點
+  function renewals(year) {
+    var now = new Set(lampsOf(year).map(function (l) { return l.believerId + '|' + l.typeId; }));
+    var map = new Map();
+    lampsOf(year - 1).forEach(function (l) {
+      var b = S.get('believers', l.believerId), t = S.get('lampTypes', l.typeId);
+      if (!b || !t || t.off || now.has(l.believerId + '|' + l.typeId)) return;
+      var key = b.familyId || b.id;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push([b.id, l.typeId]);
+    });
+    return Array.from(map.values()).map(function (items) { return { head: family(S.get('believers', items[0][0]))[0], items: items }; });
+  }
+
+  // ---------- 頁面 ----------
+  var pages = {};
+  pages.home = function () {
+    var y = view.year, lamps = lampsOf(y), unpaid = lamps.filter(function (l) { return !l.receiptId; });
+    var follow = canConsult() ? S.all('consults').filter(function (c) { return c.followDate && !c.done && c.followDate <= today(); }) : [];
+    var card = function (n, label, href) { return '<a class="stat" href="' + href + '"><b>' + n + '</b><span>' + label + '</span></a>'; };
+    return '<h1>' + esc(settings().name || '宮廟服務管理') + '</h1><p class="muted">今天 ' + roc(today()) + '　農曆 ' + (C.todayLunar().leap ? '閏' : '') + C.todayLunar().m + '月' + C.todayLunar().d + '日</p>' +
+      (settings().name ? '' : '<p class="banner">第一次使用：請到 <a href="#/settings">設定</a> 填寫宮廟名稱、各燈種金額；舊資料可從 <a href="#/import">匯入 Excel</a> 帶進來。</p>') +
+      '<div class="stats">' + card(S.all('believers').length, '信徒人數', '#/believers') + card(lamps.length, yearLabel(y) + '點燈盞數', '#/lamps') +
+      card(unpaid.length, '未收款盞數', '#/lamps') + card(renewals(y).length, '待續燈戶數', '#/renew') + '</div>' +
+      (canConsult() ? '<h2>到期的追蹤事項</h2>' + (follow.length ? follow.sort(byZh(function (c) { return c.followDate; })).map(function (c) { return consultCard(c, true); }).join('') : '<p class="empty">沒有到期的追蹤事項</p>') : '');
+  };
+
+  function believerRows() {
+    var list = S.all('believers').filter(function (b) { return matches(b, view.q); }).sort(byZh(function (b) { return b.name; }));
+    return table(['姓名', '手機／市話', '地址', '生日', ''], list.slice(0, 200).map(function (b) {
+      return '<tr><td>' + link(b.id) + (b.relation ? ' <span class="muted">' + esc(b.relation) + '</span>' : '') + '</td><td>' + esc(b.mobile || b.phone) + '</td><td>' + esc(b.address) + '</td><td>' + esc(lunarText(b)) + '</td><td>' + ageTags(b, view.year) + '</td></tr>';
+    }), view.q ? '找不到符合的信徒' : '還沒有信徒資料') + (list.length > 200 ? '<p class="hint">共 ' + list.length + ' 筆，只列出前 200 筆，請用搜尋縮小範圍。</p>' : '');
+  }
+  pages.believers = function () {
+    return '<div class="head"><h1>信徒資料</h1><button class="primary" data-act="newBeliever">＋ 新增信徒</button></div><input type="search" id="q" placeholder="搜尋姓名、電話、地址" value="' + esc(view.q) + '"><div id="list">' + believerRows() + '</div>';
+  };
+
+  pages.believer = function (id) {
+    var b = S.get('believers', id);
+    if (!b) return '<p class="empty">找不到這位信徒</p>';
+    var fam = family(b), lamps = S.all('lamps').filter(function (l) { return l.believerId === id; }).sort(function (a, c) { return c.year - a.year; });
+    var cons = S.all('consults').filter(function (c) { return c.believerId === id; }).sort(function (a, c) { return c.date.localeCompare(a.date); });
+    return '<div class="head"><h1>' + esc(b.name) + '</h1><div><button class="primary" data-act="lamp" data-id="' + esc(id) + '">點燈</button>' +
+      (canConsult() ? '<button data-act="consultFor" data-id="' + esc(id) + '">問事記錄</button>' : '') +
+      '<button data-act="editBeliever" data-id="' + esc(id) + '">修改資料</button></div></div>' +
+      '<p>' + ageTags(b, view.year) + ' <span class="muted">（' + yearLabel(view.year) + '）</span></p>' +
+      '<dl>' + [['性別', b.gender], ['手機', b.mobile], ['市話', b.phone], ['地址', b.address], ['生日', [lunarText(b), solarText(b)].filter(Boolean).join('　／　')], ['備註', b.note]]
+        .map(function (x) { return x[1] ? '<dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd>' : ''; }).join('') + '</dl>' +
+      '<div class="head"><h2>同戶家人</h2><button data-act="addFamily" data-id="' + esc(id) + '">＋ 新增家人</button></div>' +
+      table(['姓名', '稱謂', '農曆生日', ''], fam.filter(function (m) { return m.id !== id; }).map(function (m) { return '<tr><td>' + link(m.id) + '</td><td>' + esc(m.relation) + '</td><td>' + esc(lunarText(m)) + '</td><td>' + ageTags(m, view.year) + '</td></tr>'; }), '尚未建立同戶家人') +
+      '<h2>點燈紀錄</h2>' + table(['年度', '燈別', '金額', '收款'], lamps.map(function (l) { return lampRow(l, false); })) +
+      (canConsult() ? '<h2>問事紀錄</h2>' + (cons.length ? cons.map(function (c) { return consultCard(c, false); }).join('') : '<p class="empty">尚無問事紀錄</p>') : '') +
+      '<p><button class="danger" data-act="delBeliever" data-id="' + esc(id) + '">刪除這位信徒</button></p>';
+  };
+
+  function lampRow(l, full) {
+    var r = l.receiptId && S.get('receipts', l.receiptId);
+    return '<tr><td>' + (full ? link(l.believerId) : yearLabel(l.year)) + '</td><td>' + esc(typeName(l.typeId)) + '</td><td>' + money(l.amount) + '</td><td>' +
+      (r ? '<span class="tag ok">已收</span> <button class="ghost small" data-act="reprint" data-id="' + esc(r.id) + '">收據 ' + esc(r.no) + '</button>'
+        : '<span class="tag warn">未收</span> <button class="small" data-act="pay" data-id="' + esc(l.id) + '">收款</button> <button class="ghost small" data-act="delLamp" data-id="' + esc(l.id) + '">取消登記</button>') + '</td></tr>';
+  }
+
+  function lampList() {
+    var list = lampsOf(view.year).filter(function (l) {
+      return (!view.type || l.typeId === view.type) && (!view.paid || (view.paid === 'y') === !!l.receiptId) && matches(S.get('believers', l.believerId) || {}, view.q);
+    }).sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
+    return '<p class="muted">共 ' + list.length + ' 盞，金額 ' + money(list.reduce(function (n, l) { return n + l.amount; }, 0)) + '</p>' +
+      table(['姓名', '燈別', '金額', '收款'], list.slice(0, 500).map(function (l) { return lampRow(l, true); }), '沒有符合的點燈資料');
+  }
+  pages.lamps = function () {
+    return '<div class="head"><h1>點燈登記</h1><button class="primary" data-act="pickForLamp">＋ 登記點燈</button></div><div class="filters">' +
+      '<select id="year" aria-label="年度">' + yearOptions(view.year) + '</select>' +
+      '<select id="type" aria-label="燈種"><option value="">全部燈種</option>' + lampTypes().map(function (t) { return '<option value="' + esc(t.id) + '"' + (view.type === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select>' +
+      '<select id="paid" aria-label="收款狀態"><option value="">全部</option><option value="y"' + (view.paid === 'y' ? ' selected' : '') + '>已收款</option><option value="n"' + (view.paid === 'n' ? ' selected' : '') + '>未收款</option></select>' +
+      '<input type="search" id="q" placeholder="搜尋姓名、電話、地址" value="' + esc(view.q) + '">' +
+      '<button data-act="roster">列印燈牌名冊</button><button data-act="rosterCsv">匯出 Excel(CSV)</button></div><div id="list">' + lampList() + '</div>';
+  };
+
+  pages.consults = function () {
+    if (!canConsult()) return '<p class="empty">你的帳號沒有查看問事紀錄的權限</p>';
+    return '<div class="head"><h1>問事記錄</h1><button class="primary" data-act="newConsult">＋ 新增記錄</button></div><input type="search" id="cq" placeholder="搜尋姓名、類別、內容" value="' + esc(view.cq) + '"><div id="list">' + consultList() + '</div>';
+  };
+  function consultList() {
+    var q = view.cq.toLowerCase();
+    var list = S.all('consults').filter(function (c) { return !q || [believerName(c.believerId), c.category, c.question, c.answer, c.staff].join(' ').toLowerCase().indexOf(q) >= 0; })
+      .sort(function (a, b) { return b.date.localeCompare(a.date) || String(b.createdAt).localeCompare(String(a.createdAt)); });
+    return list.length ? list.slice(0, 200).map(function (c) { return consultCard(c, true); }).join('') : '<p class="empty">沒有問事紀錄</p>';
+  }
+
+  pages.renew = function () {
+    var list = renewals(view.year);
+    return '<div class="head"><h1>續燈提醒</h1><select id="year" aria-label="年度">' + yearOptions(view.year) + '</select></div>' +
+      '<p class="muted">' + yearLabel(view.year - 1) + '有點燈、' + yearLabel(view.year) + '還沒登記的家戶，共 ' + list.length + ' 戶。</p>' +
+      (list.length ? '<p><button data-act="renewCsv">匯出聯絡名單(CSV)</button></p>' : '') +
+      table(['戶代表', '聯絡電話', '去年點的燈', ''], list.map(function (r) {
+        return '<tr><td>' + link(r.head.id) + '</td><td>' + esc(r.head.mobile || r.head.phone) + '</td><td>' + r.items.map(function (i) { return esc(believerName(i[0]) + ' ' + typeName(i[1])); }).join('、') + '</td><td><button class="primary small" data-act="renew" data-id="' + esc(r.head.id) + '">照去年續燈</button></td></tr>';
+      }), '沒有待續燈的家戶');
+  };
+
+  function moneyData() {
+    var receipts = S.all('receipts').filter(function (r) { return !r.void && r.date >= view.from && r.date <= view.to; })
+      .sort(function (a, b) { return a.date.localeCompare(b.date) || a.no.localeCompare(b.no); });
+    return receipts;
+  }
+  pages.money = function () {
+    var lamps = lampsOf(view.year), rows = lampTypes().map(function (t) {
+      var l = lamps.filter(function (x) { return x.typeId === t.id; });
+      var paid = l.filter(function (x) { return x.receiptId; });
+      var sum = function (a) { return a.reduce(function (n, x) { return n + x.amount; }, 0); };
+      return '<tr><td>' + esc(t.name) + '</td><td>' + l.length + '</td><td>' + money(sum(l)) + '</td><td>' + money(sum(paid)) + '</td><td>' + money(sum(l) - sum(paid)) + '</td></tr>';
+    });
+    var rs = moneyData(), total = rs.reduce(function (n, r) { return n + r.total; }, 0);
+    var by = {};
+    rs.forEach(function (r) { by[r.method] = (by[r.method] || 0) + r.total; });
+    return '<div class="head"><h1>收費與帳款</h1><select id="year" aria-label="年度">' + yearOptions(view.year) + '</select></div>' +
+      '<h2>' + yearLabel(view.year) + '各燈種</h2>' + table(['燈種', '盞數', '應收', '已收', '未收'], rows) +
+      '<h2>收款明細</h2><div class="filters"><label>從<input type="date" id="from" value="' + view.from + '"></label><label>到<input type="date" id="to" value="' + view.to + '"></label><button data-act="moneyCsv">匯出 CSV</button></div>' +
+      '<p class="total">期間實收 ' + money(total) + '　' + Object.keys(by).map(function (k) { return esc(k) + ' ' + money(by[k]); }).join('、') + '</p>' +
+      table(['收據', '日期', '繳款人', '方式', '金額', ''], rs.map(function (r) {
+        return '<tr><td>' + esc(r.no) + '</td><td>' + roc(r.date) + '</td><td>' + esc(r.payer) + '</td><td>' + esc(r.method) + '</td><td>' + money(r.total) + '</td><td><button class="ghost small" data-act="reprint" data-id="' + esc(r.id) + '">列印</button><button class="ghost small" data-act="voidReceipt" data-id="' + esc(r.id) + '">作廢</button></td></tr>';
+      }), '這段期間沒有收款');
+  };
+
+  // ---------- 匯入 ----------
+  var IMPORT_FIELDS = [['name', '姓名', /姓名|名字|信徒|大德/], ['gender', '性別', /性別/], ['mobile', '手機', /手機|行動/], ['phone', '市話', /電話|市話/], ['address', '地址', /地址|住址/],
+    ['lunar', '農曆生日', /農曆|生辰/], ['solar', '國曆生日', /國曆|陽曆|出生|生日/], ['hour', '時辰', /時辰|出生時/], ['family', '戶號／戶名（同值視為一家）', /戶/], ['relation', '稱謂', /稱謂|關係/], ['note', '備註', /備註|附註/]];
+  var sheets = null;
+  pages['import'] = function () {
+    return '<h1>匯入 Excel</h1><p>支援 .xlsx 與 .csv。第一列要是欄位名稱（姓名、電話、地址、生日…）。匯入前會先讓你確認欄位對應與預覽。</p><p><input type="file" id="file" accept=".xlsx,.csv,.tsv,.txt"></p><div id="map"></div>';
+  };
+  function renderMap(index) {
+    var sh = sheets[index], head = sh.rows[0] || [], used = new Set();
+    var guess = {};
+    IMPORT_FIELDS.forEach(function (f) {
+      var i = head.findIndex(function (h, k) { return !used.has(k) && f[2].test(h); });
+      if (i >= 0) { used.add(i); guess[f[0]] = i; }
+    });
+    var opts = [['', '（不匯入）']].concat(head.map(function (h, i) { return [i, h || '第 ' + (i + 1) + ' 欄']; }));
+    $('#map').innerHTML = '<form id="mapForm">' + (sheets.length > 1 ? select('工作表', 'sheet', sheets.map(function (s, i) { return [i, s.name]; }), index) : '') +
+      '<div class="grid">' + IMPORT_FIELDS.map(function (f) { return select(f[1], f[0], opts, guess[f[0]]); }).join('') + '</div>' +
+      '<label class="check"><input type="checkbox" name="byAddress">沒有戶號時，地址相同的視為一家人</label>' +
+      '<p class="hint">共 ' + Math.max(0, sh.rows.length - 1) + ' 列。前 5 列預覽：</p>' +
+      table(head.map(esc), sh.rows.slice(1, 6).map(function (r) { return '<tr>' + head.map(function (h, i) { return '<td>' + esc(r[i]) + '</td>'; }).join('') + '</tr>'; })) +
+      '<p><button class="primary">開始匯入</button></p></form>';
+    var sel = $('#mapForm [name=sheet]');
+    if (sel) sel.onchange = function () { renderMap(+sel.value); };
+    $('#mapForm').onsubmit = function (e) { e.preventDefault(); runImport(sh, Object.fromEntries(new FormData(e.target))); };
+  }
+  function runImport(sh, map) {
+    if (map.name === '') return alert('請指定哪一欄是姓名');
+    var norm = function (s) { return String(s || '').replace(/[\s\-()]/g, ''); };
+    var key = function (b) { return [norm(b.name), norm(b.mobile), norm(b.address), b.bY, b.bM, b.bD].join('|'); };
+    var seen = new Set(S.all('believers').map(key)), heads = {}, list = [], dup = 0, badDate = [], noName = 0;
+    sh.rows.slice(1).forEach(function (row, n) {
+      var v = function (f) { return map[f] === '' || map[f] === undefined ? '' : String(row[+map[f]] || '').trim(); };
+      if (!v('name')) { noName++; return; }
+      var b = { id: S.uid() + n, name: v('name'), gender: /男/.test(v('gender')) ? '男' : /女/.test(v('gender')) ? '女' : '', mobile: v('mobile'), phone: v('phone'), address: v('address'), relation: v('relation'), note: v('note'), hour: '' };
+      // Excel 常把手機開頭的 0 吃掉
+      if (/^9\d{8}$/.test(b.mobile)) b.mobile = '0' + b.mobile;
+      var h = v('hour').replace(/時$/, '');
+      if (h && C.HOURS.indexOf(h + '時') >= 0) b.hour = h + '時';
+      var raw = v('lunar') || v('solar'), cal = v('lunar') ? 'lunar' : 'solar';
+      if (raw) {
+        var p = C.parseDate(raw), val = p && { bCal: cal, bY: p.y, bM: p.m, bD: p.d, bLeap: /閏/.test(raw) };
+        var x = val && birth(val);
+        if (x && x.solar && (cal === 'lunar' || C.validSolar(p.y, p.m, p.d))) Object.assign(b, val);
+        else { badDate.push(n + 2); b.note = [b.note, '原始生日：' + raw].filter(Boolean).join('；'); }
+      }
+      if (seen.has(key(b))) { dup++; return; }
+      seen.add(key(b));
+      var fk = v('family') || (map.byAddress ? norm(b.address) : '');
+      if (fk) {
+        if (heads[fk]) { b.familyId = heads[fk].id; heads[fk].familyId = heads[fk].id; }
+        else heads[fk] = b;
+      }
+      list.push(['believers', b]);
+    });
+    if (!confirm('將新增 ' + list.length + ' 位信徒' + (dup ? '，略過重複 ' + dup + ' 筆' : '') + (noName ? '，略過沒有姓名 ' + noName + ' 列' : '') + (badDate.length ? '。\n有 ' + badDate.length + ' 筆生日看不懂（第 ' + badDate.slice(0, 10).join('、') + ' 列…），原文會放到備註' : '') + '。\n確定匯入？')) return;
+    S.putMany(list);
+    sheets = null;
+    alert('匯入完成');
+    location.hash = '#/believers';
+  }
+
+  // ---------- 設定 ----------
+  pages.settings = function () {
+    var t = settings(), conflicts = S.conflicts();
+    var html = '<h1>設定</h1><h2>宮廟資料（印在收據上）</h2><form id="temple" class="grid">' + field('宮廟名稱', 'name', t.name) + field('電話', 'phone', t.phone) + field('地址', 'address', t.address, 'class="addr"') + '<div><button class="primary">儲存</button></div></form>' +
+      '<div class="head"><h2>燈種與金額</h2><button data-act="newType">＋ 新增燈種</button></div>' +
+      table(['燈種', '金額', '狀態', ''], lampTypes().map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + money(x.price) + '</td><td>' + (x.off ? '停用' : '使用中') + '</td><td><button class="ghost small" data-act="editType" data-id="' + esc(x.id) + '">修改</button></td></tr>'; })) +
+      '<h2>備份</h2><p class="muted">' + (S.cloud ? '資料存在雲端硬碟，每天自動備份；這裡可另外下載一份。' : '目前資料只存在這台電腦的瀏覽器裡。清除瀏覽資料或電腦故障會遺失，請定期下載備份。') + '</p>' +
+      '<p><button data-act="backup">下載備份檔</button> <label class="filebtn">從備份檔還原<input type="file" id="restore" accept=".json"></label></p>';
+    if (conflicts.length) html += '<h2>同步衝突</h2><p class="muted">以下是你改過、但別人先一步修改而沒有套用的內容，請對照後手動補上。</p><pre>' + esc(conflicts.map(function (c) { return c.col + '：' + JSON.stringify(c.mine); }).join('\n')) + '</pre><button data-act="clearConflicts">我已處理完畢</button>';
+    if (S.cloud) {
+      var me = S.auth.me();
+      html += '<h2>帳號</h2><p>' + esc(me.name) + '（' + esc(me.email) + '）<button data-act="logout">登出</button></p>';
+      if (isAdmin()) html += '<div class="head"><h2>人員與權限</h2><button data-act="users">管理名單</button></div>';
+    }
+    return html;
+  };
+  function typeForm(t) {
+    t = t || {};
+    modal(t.id ? '修改燈種' : '新增燈種', '<div class="grid">' + field('名稱', 'name', t.name, 'required') + field('金額', 'price', t.price, 'type="number" min="0" required') + '</div><label class="check"><input type="checkbox" name="off"' + (t.off ? ' checked' : '') + '>停用（不再開放登記，舊紀錄保留）</label>',
+      function (v) {
+        if (!v.name.trim()) return '請填名稱';
+        S.put('lampTypes', { id: t.id, name: v.name.trim(), price: Number(v.price) || 0, off: !!v.off, order: t.order || Date.now() });
+      });
+  }
+  function usersForm() {
+    S.api('users').then(function (j) {
+      modal('人員與權限', '<p class="hint">一行一位：Gmail, 名字, 是否可看問事(是/否)。管理員帳號固定在後端設定，不用列在這裡。</p>' +
+        area('名單', 'list', j.users.map(function (u) { return [u.email, u.name, u.consult ? '是' : '否'].join(', '); }).join('\n'), 8),
+        function (v) {
+          var users = v.list.split('\n').map(function (l) { return l.split(/[,，]/).map(function (s) { return s.trim(); }); }).filter(function (p) { return p[0]; })
+            .map(function (p) { return { email: p[0].toLowerCase(), name: p[1] || p[0], consult: p[2] === '是' }; });
+          if (users.some(function (u) { return !/^\S+@\S+\.\S+$/.test(u.email); })) return 'Email 格式有誤';
+          S.api('saveUsers', { users: users }).then(function () { alert('名單已更新'); }, function (e) { alert('儲存失敗：' + e.message); });
+        });
+    }, function (e) { alert('讀取失敗：' + e.message); });
+  }
+
+  // 先選信徒再點燈
+  function pickForLamp() {
+    var d = modal('要幫哪一位（哪一戶）點燈？', '<input type="search" name="pq" placeholder="輸入姓名、電話或地址"><div class="pick"></div><p><button type="button" data-new>找不到，新增信徒</button></p>');
+    var draw = function () {
+      var q = $('[name=pq]', d).value.trim();
+      $('.pick', d).innerHTML = S.all('believers').filter(function (b) { return matches(b, q); }).sort(byZh(function (b) { return b.name; })).slice(0, 20)
+        .map(function (b) { return '<button type="button" class="ghost" data-pick="' + esc(b.id) + '">' + esc(b.name) + ' <span class="muted">' + esc(b.mobile || b.address) + '</span></button>'; }).join('');
+    };
+    $('[name=pq]', d).oninput = draw;
+    d.addEventListener('click', function (e) {
+      var p = e.target.closest('[data-pick]');
+      if (p) { d.close(); d.remove(); lampForm(S.get('believers', p.dataset.pick)); }
+      if (e.target.closest('[data-new]')) { d.close(); d.remove(); believerForm(); }
+    });
+    draw();
+  }
+
+  var actions = {
+    newBeliever: function () { believerForm(); },
+    editBeliever: function (id) { believerForm(S.get('believers', id)); },
+    addFamily: function (id) { believerForm(null, { familyOf: S.get('believers', id) }); },
+    delBeliever: function (id) {
+      if (S.all('lamps').some(function (l) { return l.believerId === id && !l.receiptId; })) return alert('這位信徒還有未收款的點燈，請先收款或取消登記。');
+      if (!confirm('確定刪除「' + believerName(id) + '」？點燈與收據紀錄會保留，但姓名會顯示為「已刪除」。')) return;
+      S.del('believers', id);
+      location.hash = '#/believers';
+    },
+    lamp: function (id) { lampForm(S.get('believers', id)); },
+    renew: function (id) {
+      var r = renewals(view.year).find(function (x) { return x.head.id === id; });
+      if (r) lampForm(r.head, r.items);
+    },
+    pickForLamp: pickForLamp,
+    consultFor: function (id) { consultForm(null, id); },
+    newConsult: function () { consultForm(); },
+    pay: function (id) {
+      // 同一戶、同年度的未收款一起結
+      var l = S.get('lamps', id), b = S.get('believers', l.believerId);
+      var ids = b ? family(b).map(function (m) { return m.id; }) : [l.believerId];
+      payForm(lampsOf(l.year).filter(function (x) { return !x.receiptId && ids.indexOf(x.believerId) >= 0; }).map(function (x) { return x.id; }));
+    },
+    delLamp: function (id) { if (confirm('取消這盞燈的登記？')) S.del('lamps', id); },
+    reprint: printReceipt,
+    voidReceipt: function (id) {
+      var r = S.get('receipts', id);
+      if (!confirm('作廢收據 ' + r.no + '（' + money(r.total) + '）？相關的燈會變回未收款。')) return;
+      S.putMany([['receipts', { id: id, void: true }]].concat(S.all('lamps').filter(function (l) { return l.receiptId === id; }).map(function (l) { return ['lamps', { id: l.id, receiptId: null }]; })));
+    },
+    roster: function () { printRoster(view.year, view.type); },
+    rosterCsv: function () {
+      csv(yearLabel(view.year) + '點燈名冊.csv', [['燈種', '姓名', '農曆生日', '地址', '電話', '金額', '收款']].concat(lampsOf(view.year).filter(function (l) { return !view.type || l.typeId === view.type; }).map(function (l) {
+        var b = S.get('believers', l.believerId) || {};
+        return [typeName(l.typeId), b.name, lunarText(b), b.address, b.mobile || b.phone, l.amount, l.receiptId ? '已收' : '未收'];
+      })));
+    },
+    renewCsv: function () {
+      csv(yearLabel(view.year) + '待續燈名單.csv', [['戶代表', '手機', '市話', '地址', '去年點的燈']].concat(renewals(view.year).map(function (r) {
+        return [r.head.name, r.head.mobile, r.head.phone, r.head.address, r.items.map(function (i) { return believerName(i[0]) + ' ' + typeName(i[1]); }).join('、')];
+      })));
+    },
+    moneyCsv: function () {
+      csv('收款明細_' + view.from + '_' + view.to + '.csv', [['收據編號', '日期', '繳款人', '方式', '金額', '內容']].concat(moneyData().map(function (r) {
+        return [r.no, r.date, r.payer, r.method, r.total, r.items.map(function (i) { return i.name + ' ' + i.type; }).join('、')];
+      })));
+    },
+    newType: function () { typeForm(); },
+    editType: function (id) { typeForm(S.get('lampTypes', id)); },
+    backup: function () { download('宮廟資料備份_' + today() + '.json', JSON.stringify(S.exportAll()), 'application/json'); },
+    clearConflicts: function () { S.clearConflicts(); },
+    logout: function () { S.auth.logout(); },
+    users: usersForm
+  };
+
+  // ---------- 路由與事件 ----------
+  function render() {
+    var parts = location.hash.replace(/^#\//, '').split('/'), name = pages[parts[0]] ? parts[0] : 'home';
+    $('#main').innerHTML = pages[name](parts[1]);
+    $$('nav a').forEach(function (a) {
+      var on = a.getAttribute('href') === '#/' + (name === 'believer' ? 'believers' : name);
+      a.classList.toggle('on', on);
+    });
+    $('nav a[href="#/consults"]').hidden = !canConsult();
+  }
+  function refreshList() {
+    var name = location.hash.split('/')[1], el = $('#list');
+    if (!el) return;
+    el.innerHTML = name === 'believers' ? believerRows() : name === 'lamps' ? lampList() : consultList();
+  }
+
+  document.addEventListener('click', function (e) {
+    var c = e.target.closest('[data-consult]');
+    if (c) return consultForm(S.get('consults', c.dataset.consult));
+    var b = e.target.closest('[data-act]');
+    if (b && actions[b.dataset.act]) actions[b.dataset.act](b.dataset.id);
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target.id === 'q' || e.target.id === 'cq') { view[e.target.id] = e.target.value; refreshList(); }
+  });
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.id === 'year') { view.year = +t.value; render(); }
+    else if (t.id === 'type' || t.id === 'paid') { view[t.id] = t.value; refreshList(); }
+    else if (t.id === 'from' || t.id === 'to') { view[t.id] = t.value; render(); }
+    else if (t.id === 'file' && t.files[0]) {
+      window.Sheets.readFile(t.files[0]).then(function (s) { sheets = s; renderMap(0); }).catch(function (err) { alert('讀取失敗：' + err.message); });
+    } else if (t.id === 'restore' && t.files[0]) {
+      t.files[0].text().then(function (text) {
+        var json = JSON.parse(text);
+        if (!confirm('要用 ' + String(json.exportedAt).slice(0, 10) + ' 的備份覆蓋相同的資料嗎？（備份之後新增的資料會保留）')) return;
+        alert('已還原 ' + S.importBackup(json) + ' 筆');
+      }).catch(function (err) { alert('還原失敗：' + err.message); });
+    }
+  });
+  document.addEventListener('submit', function (e) {
+    if (e.target.id !== 'temple') return;
+    e.preventDefault();
+    S.put('settings', Object.assign({ id: 'temple' }, Object.fromEntries(new FormData(e.target))));
+    alert('已儲存');
+  });
+
+  function showStatus(s) {
+    var map = { local: '資料存在本機', ok: '已同步', syncing: '同步中…', pending: '等待上傳', offline: '離線中', error: '同步失敗', idle: '' };
+    $('#sync').textContent = map[s.state] || '';
+    $('#sync').title = s.detail;
+    $('#sync').className = 'sync ' + s.state;
+  }
+
+  function loginScreen() {
+    document.body.classList.add('locked');
+    var box = $('#login');
+    box.hidden = false;
+    var s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = function () {
+      google.accounts.id.initialize({
+        client_id: window.TEMPLE_CONFIG.clientId,
+        callback: function (r) {
+          $('#loginMsg').textContent = '登入中…';
+          S.auth.login(r.credential).then(function () { location.reload(); }, function (e) { $('#loginMsg').textContent = e.message; });
+        }
+      });
+      google.accounts.id.renderButton($('#gbtn'), { theme: 'outline', size: 'large', locale: 'zh_TW', width: 280 });
+    };
+    s.onerror = function () { $('#loginMsg').textContent = '無法載入 Google 登入，請確認網路後重新整理。'; };
+    document.head.appendChild(s);
+  }
+
+  // 預設燈種用固定代號，多台裝置不會重複建立
+  function seedTypes() {
+    if (S.all('lampTypes').length) return;
+    S.putMany(DEFAULT_LAMPS.map(function (l, i) { return ['lampTypes', { id: l[0], name: l[1], price: l[2], order: i + 1 }]; }));
+  }
+
+  S.load().then(function () {
+    view.year = defaultYear();
+    S.onStatus(showStatus);
+    showStatus(S.status());
+    if (S.cloud && !S.auth.load()) return loginScreen();
+    window.addEventListener('hashchange', function () { view.q = ''; render(); window.scrollTo(0, 0); });
+    // 背景同步進來的資料不要洗掉正在填寫的匯入對應或宮廟資料表單
+    S.on(function () {
+      var a = document.activeElement;
+      if (sheets && location.hash === '#/import') return;
+      if (a && a.form && a.form.id === 'temple') return;
+      render();
+    });
+    if (S.cloud) S.sync().then(seedTypes, function () {}).then(render);
+    else seedTypes();
+    render();
+    S.startPolling();
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('service-worker.js');
+  }).catch(function (e) {
+    $('#main').textContent = '系統啟動失敗：' + e.message;
+  });
+})();
