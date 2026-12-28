@@ -86,3 +86,6 @@ body.locked .top, body.locked main { display: none; }
 .lamps { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .span { grid-column: 1 / -1; }
 nav .count { background: #f2c14e; color: var(--red); border-radius: 10px; padding: 0 6px; margin-left: 4px; font-size: 12px; }
+.logo { display: block; margin: 0 auto 8px; }
+.reg h1 { text-align: center; }
+.brand { display: flex; padding: 4px 4px 4px 0; }
