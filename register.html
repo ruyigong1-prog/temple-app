@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#8c1c13">
+<title>線上點燈登記</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<main class="reg">
+  <h1 id="temple">線上點燈登記</h1>
+  <p id="state" role="status">載入中…</p>
+  <form id="form" hidden>
+    <p class="banner" id="yearText"></p>
+    <h2>聯絡人</h2>
+    <div class="grid">
+      <label>姓名 *<input name="contact" required maxlength="30" autocomplete="name"></label>
+      <label>手機或電話 *<input name="phone" required maxlength="20" inputmode="tel" autocomplete="tel"></label>
+      <label class="span">地址 *<input name="address" required maxlength="100" autocomplete="street-address"></label>
+    </div>
+    <h2>點燈人</h2>
+    <p class="hint">要幫幾位點燈就新增幾位（含聯絡人自己）。生日不清楚可以留空。</p>
+    <div id="people"></div>
+    <p><button type="button" id="add">＋ 再加一位</button></p>
+    <label>備註<textarea name="note" rows="2" maxlength="200"></textarea></label>
+    <input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <label class="check"><input type="checkbox" name="consent" required><span>我同意本宮為辦理點燈與祈福服務蒐集、使用以上資料（<a href="privacy.html" target="_blank" rel="noopener">隱私權說明</a>），並已取得同戶家人同意。</span></label>
+    <p class="total" id="total"></p>
+    <p class="err" id="err" role="alert"></p>
+    <p><button class="primary" id="send">送出登記</button></p>
+  </form>
+  <section id="done" hidden></section>
+</main>
+<script src="config.js"></script>
+<script src="js/calendar.js"></script>
+<script src="js/register.js"></script>
+</body>
+</html>
