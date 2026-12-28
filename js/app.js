@@ -437,8 +437,8 @@
       : '<p class="banner">目前未開放。請到 <a href="#/settings">設定</a> 勾選「開放信徒線上登記」。</p>';
     return head + (list.length ? list.map(function (a) {
       return '<article class="consult"><p><b>' + esc(a.contact) + '</b>　' + esc(a.phone) + '　<span class="tag">' + yearLabel(a.year) + '</span><span class="tag">編號 ' + esc(a.code) + '</span></p><p class="muted">' + esc(a.address) + '　' + roc(a.createdAt.slice(0, 10)) + ' 送出</p>' +
-        table(['點燈人', '生日', '燈別', ''], a.people.map(function (p) {
-          return '<tr><td>' + esc(p.name) + '</td><td>' + esc(lunarText(p) || '未填') + '</td><td>' + p.lamps.map(function (t) { return esc(typeName(t)); }).join('、') + '</td><td>' + (findBeliever(p, a) ? '<span class="tag ok">已有資料</span>' : '<span class="tag">新信徒</span>') + '</td></tr>';
+        table(['點燈人', '燈別', ''], a.people.map(function (p) {
+          return '<tr><td>' + esc(p.name) + '</td><td>' + p.lamps.map(function (t) { return esc(typeName(t)); }).join('、') + '</td><td>' + (findBeliever(p, a) ? '<span class="tag ok">已有資料</span>' : '<span class="tag">新信徒</span>') + '</td></tr>';
         })) + (a.note ? '<p>備註：' + esc(a.note) + '</p>' : '') +
         '<p><button class="primary" data-act="approve" data-id="' + esc(a.id) + '">確認，建立點燈</button><button class="danger" data-act="reject" data-id="' + esc(a.id) + '">不受理</button></p></article>';
     }).join('') : '<p class="empty">沒有待確認的登記</p>');
@@ -538,7 +538,7 @@
     var html = '<h1>設定</h1><h2>宮廟資料（印在收據上）</h2><form id="temple" class="grid">' + field('宮廟名稱', 'name', t.name) + field('電話', 'phone', t.phone) + field('地址', 'address', t.address, 'class="addr"') +
       (S.cloud ? '<label class="check"><input type="checkbox" name="regOpen"' + (t.regOpen ? ' checked' : '') + '>開放信徒線上登記</label>' + field('線上登記的繳費說明（例：請於 7 日內至宮內繳費）', 'regNote', t.regNote, 'class="addr" maxlength="200"') : '') + '<div><button class="primary">儲存</button></div></form>' +
       '<div class="head"><h2>燈種與金額</h2><button data-act="newType">＋ 新增燈種</button></div>' +
-      table(['燈種', '金額', '狀態', ''], lampTypes().map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + money(x.price) + '</td><td>' + (x.off ? '停用' : '使用中') + '</td><td><button class="ghost small" data-act="editType" data-id="' + esc(x.id) + '">修改</button></td></tr>'; })) +
+      table(['燈種', '金額', '狀態', ''], lampTypes().map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + money(x.price) + '</td><td>' + (x.off ? '停用' : '使用中') + '</td><td><button class="ghost small" data-act="editType" data-id="' + esc(x.id) + '">修改</button> <button class="danger small" data-act="delType" data-id="' + esc(x.id) + '">刪除</button></td></tr>'; })) +
       '<h2>備份</h2><p class="muted">' + (S.cloud ? '資料存在雲端硬碟，每天自動備份；這裡可另外下載一份。' : '目前資料只存在這台電腦的瀏覽器裡。清除瀏覽資料或電腦故障會遺失，請定期下載備份。') + '</p>' +
       '<p><button data-act="backup">下載備份檔</button> <label class="filebtn">從備份檔還原<input type="file" id="restore" accept=".json"></label></p>';
     if (conflicts.length) html += '<h2>同步衝突</h2><p class="muted">以下是你改過、但別人先一步修改而沒有套用的內容，請對照後手動補上。</p><pre>' + esc(conflicts.map(function (c) { return c.col + '：' + JSON.stringify(c.mine); }).join('\n')) + '</pre><button data-act="clearConflicts">我已處理完畢</button>';
@@ -640,6 +640,14 @@
     },
     newType: function () { typeForm(); },
     editType: function (id) { typeForm(S.get('lampTypes', id)); },
+    delType: function (id) {
+      var name = typeName(id);
+      var used = S.all('lamps').some(function (l) { return l.typeId === id; }) ||
+        S.all('applications').some(function (a) { return a.status === 'pending' && a.people.some(function (p) { return p.lamps.indexOf(id) >= 0; }); });
+      if (used) return alert('「' + name + '」已經有點燈紀錄或待確認的登記，不能刪除。\n不再開放的話，請按「修改」勾選「停用」。');
+      if (lampTypes().length < 2) return alert('至少要保留一種燈。');
+      if (confirm('確定刪除燈種「' + name + '」？')) S.del('lampTypes', id);
+    },
     backup: function () { download('宮廟資料備份_' + today() + '.json', JSON.stringify(S.exportAll()), 'application/json'); },
     clearConflicts: function () { S.clearConflicts(); },
     logout: function () { S.auth.logout(); },
