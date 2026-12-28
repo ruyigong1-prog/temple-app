@@ -17,7 +17,13 @@
     if ($$('.person').length >= 10) return;
     var n = ++count, d = document.createElement('fieldset');
     d.className = 'person';
-    d.innerHTML = '<legend>點燈人</legend><label>姓名 *<input data-f="name" required maxlength="30"></label>' +
+    d.innerHTML = '<legend>點燈人</legend><div class="grid four">' +
+      '<label>姓名 *<input data-f="name" required maxlength="30"></label>' +
+      '<label>曆法<select data-f="bCal"><option value="lunar">農曆生日</option><option value="solar">國曆生日</option></select></label>' +
+      '<label>年（民國）<input data-f="bY" inputmode="numeric" maxlength="4"></label>' +
+      '<label>月<input data-f="bM" inputmode="numeric" maxlength="2"></label>' +
+      '<label>日<input data-f="bD" inputmode="numeric" maxlength="2"></label>' +
+      '<label class="check"><input type="checkbox" data-f="bLeap">閏月</label></div>' +
       '<div class="lamps">' + info.lamps.map(function (l) { return '<label class="check"><input type="checkbox" data-lamp="' + esc(l.id) + '" data-price="' + Number(l.price) + '">' + esc(l.name) + ' ' + money(l.price) + '</label>'; }).join('') + '</div>' +
       (n > 1 ? '<button type="button" class="ghost small" data-remove>移除這位</button>' : '');
     $('#people').appendChild(d);
@@ -28,7 +34,16 @@
   }
 
   function readPerson(d) {
-    var p = { name: $('[data-f="name"]', d).value.trim(), lamps: $$('[data-lamp]:checked', d).map(function (i) { return i.dataset.lamp; }) };
+    var v = function (f) { var el = $('[data-f="' + f + '"]', d); return el.type === 'checkbox' ? el.checked : el.value.trim(); };
+    var p = { name: v('name'), bCal: v('bCal'), bY: null, bM: null, bD: null, bLeap: false, lamps: $$('[data-lamp]:checked', d).map(function (i) { return i.dataset.lamp; }) };
+    var y = v('bY'), m = v('bM'), dd = v('bD');
+    if (y || m || dd) {
+      y = +y < 1000 ? +y + 1911 : +y;
+      var lunar = p.bCal === 'lunar', leap = lunar && v('bLeap');
+      var ok = +v('bY') > 0 && (lunar ? window.Cal.lunarToSolar(y, +m, +dd, leap) : window.Cal.validSolar(y, +m, +dd));
+      if (!ok) throw new Error((p.name || '點燈人') + ' 的生日不正確，請確認年月日（或全部留空）');
+      p.bY = y; p.bM = +m; p.bD = +dd; p.bLeap = leap;
+    }
     if (!p.lamps.length) throw new Error('請幫 ' + (p.name || '每位點燈人') + ' 至少勾選一盞燈');
     return p;
   }
