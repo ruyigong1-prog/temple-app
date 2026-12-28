@@ -269,7 +269,7 @@
   function printReceipt(id) {
     var r = S.get('receipts', id), t = settings();
     if (!r) return;
-    printHtml('<div class="receipt"><img class="logo" src="logo.png" alt="" width="72" height="72"><h1>' + esc(t.name || '（請到設定填寫宮廟名稱）') + '</h1><p class="center">' + esc([t.address, t.phone].filter(Boolean).join('　')) + '</p>' +
+    printHtml('<div class="receipt"><img class="logo" src="logo-full.png" alt="湄洲如意宮" width="110"><h1>' + esc(t.name || '（請到設定填寫宮廟名稱）') + '</h1><p class="center">' + esc([t.address, t.phone].filter(Boolean).join('　')) + '</p>' +
       '<h2>點燈收據' + (r.void ? '（已作廢）' : '') + '</h2><p class="row"><span>編號 ' + esc(r.no) + '</span><span>日期 ' + roc(r.date) + '</span></p>' +
       '<p class="row"><span>繳款人 ' + esc(r.payer) + '</span><span>' + yearLabel(r.year) + '</span></p>' +
       '<table><thead><tr><th>姓名</th><th>燈別</th><th>金額</th></tr></thead><tbody>' + r.items.map(function (i) { return '<tr><td>' + esc(i.name) + '</td><td>' + esc(i.type) + '</td><td>' + money(i.amount) + '</td></tr>'; }).join('') +
