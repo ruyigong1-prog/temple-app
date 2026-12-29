@@ -25,6 +25,12 @@
     <p class="hint">要幫幾位點燈就新增幾位（含聯絡人自己）。<b>本宮舊信徒不用填生日</b>，我們會沿用原有資料；不清楚也可以留空。</p>
     <div id="people"></div>
     <p><button type="button" id="add">＋ 再加一位</button></p>
+    <div id="payBox" hidden>
+      <h2>繳費方式</h2>
+      <label class="check"><input type="radio" name="pay" value="現金" checked>現金</label>
+      <label class="check"><input type="radio" name="pay" value="匯款">匯款</label>
+      <p class="banner" id="bankInfo" hidden></p>
+    </div>
     <label>備註<textarea name="note" rows="2" maxlength="200"></textarea></label>
     <input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
     <label class="check"><input type="checkbox" name="consent" required><span>我同意本宮為辦理點燈與祈福服務蒐集、使用以上資料（<a href="privacy.html" target="_blank" rel="noopener">隱私權說明</a>），並已取得同戶家人同意。</span></label>
