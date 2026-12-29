@@ -255,7 +255,7 @@
     var payer = S.get('believers', lamps[0].believerId);
     modal('收款開收據',
       '<ul class="lines">' + lamps.map(function (l) { return '<li>' + esc(believerName(l.believerId)) + '　' + esc(typeName(l.typeId)) + '<span>' + money(l.amount) + '</span></li>'; }).join('') + '</ul><p class="total">應收 ' + money(sum) + '</p>' +
-      '<div class="grid">' + field('繳款人', 'payer', payer && payer.name, 'required') + select('付款方式', 'method', ['現金', '轉帳', '其他'], '現金') +
+      '<div class="grid">' + field('繳款人', 'payer', payer && payer.name, 'required') + select('付款方式', 'method', ['現金', '匯款', '其他'], lamps[0].pay || '現金') +
       field('實收金額', 'total', sum, 'type="number" min="0" required') + field('收款日期', 'date', today(), 'type="date" required') + '</div>' +
       '<label class="check"><input type="checkbox" name="print" checked>儲存後列印收據</label><p class="hint">還沒收到錢就按「取消」，燈已登記為「未收款」。</p>',
       function (v) {
@@ -316,7 +316,7 @@
     return '<h1>' + esc(settings().name || '宮廟服務管理') + '</h1><p class="muted">今天 ' + roc(today()) + '　農曆 ' + (C.todayLunar().leap ? '閏' : '') + C.todayLunar().m + '月' + C.todayLunar().d + '日</p>' +
       (settings().name ? '' : '<p class="banner">第一次使用：請到 <a href="#/settings">設定</a> 填寫宮廟名稱、各燈種金額；舊資料可從 <a href="#/import">匯入 Excel</a> 帶進來。</p>') +
       '<div class="stats">' + card(S.all('believers').length, '信徒人數', '#/believers') + card(lamps.length, yearLabel(y) + '點燈盞數', '#/lamps') +
-      card(unpaid.length, '未收款盞數', '#/lamps') + card(renewals(y).length, '待續燈戶數', '#/renew') + '</div>' +
+      card(unpaid.length, '未收款盞數', '#/lamps/unpaid') + card(renewals(y).length, '待續燈戶數', '#/renew') + '</div>' +
       (canConsult() ? '<h2>到期的追蹤事項</h2>' + (follow.length ? follow.sort(byZh(function (c) { return c.followDate; })).map(function (c) { return consultCard(c, true); }).join('') : '<p class="empty">沒有到期的追蹤事項</p>') : '');
   };
 
@@ -352,7 +352,7 @@
     var r = l.receiptId && S.get('receipts', l.receiptId);
     return '<tr><td>' + (full ? link(l.believerId) : yearLabel(l.year)) + '</td><td>' + esc(typeName(l.typeId)) + '</td><td>' + money(l.amount) + '</td><td>' +
       (r ? '<span class="tag ok">已收</span> <button class="ghost small" data-act="reprint" data-id="' + esc(r.id) + '">收據 ' + esc(r.no) + '</button>'
-        : '<span class="tag warn">未收</span> <button class="small" data-act="pay" data-id="' + esc(l.id) + '">收款</button> <button class="ghost small" data-act="delLamp" data-id="' + esc(l.id) + '">取消登記</button>') + '</td></tr>';
+        : '<span class="tag warn">未收' + (l.pay ? '（' + esc(l.pay) + '）' : '') + '</span> <button class="small" data-act="pay" data-id="' + esc(l.id) + '">收款</button> <button class="ghost small" data-act="delLamp" data-id="' + esc(l.id) + '">取消登記</button>') + '</td></tr>';
   }
 
   function lampList() {
@@ -362,11 +362,19 @@
     return '<p class="muted">共 ' + list.length + ' 盞，金額 ' + money(list.reduce(function (n, l) { return n + l.amount; }, 0)) + '</p>' +
       table(['姓名', '燈別', '金額', '收款'], list.slice(0, 500).map(function (l) { return lampRow(l, true); }), '沒有符合的點燈資料');
   }
-  pages.lamps = function () {
-    return '<div class="head"><h1>點燈登記</h1><button class="primary" data-act="pickForLamp">＋ 登記點燈</button></div><div class="filters">' +
+  // 「點燈」大標下的小選項
+  function lampTabs(cur) {
+    var lamps = lampsOf(view.year), unpaid = lamps.filter(function (l) { return !l.receiptId; }).length;
+    var tabs = [['lamps', '本年登記', lamps.length], ['lamps/unpaid', '未付款', unpaid], ['lamps/paid', '已付款', lamps.length - unpaid], ['online', '線上登記', pendingApps().length], ['renew', '續燈提醒', renewals(view.year).length]];
+    return '<h1>點燈</h1><div class="tabs">' + tabs.map(function (t) {
+      return '<a href="#/' + t[0] + '"' + (t[0] === cur ? ' class="on"' : '') + '>' + t[1] + '（' + t[2] + '）</a>';
+    }).join('') + '</div>';
+  }
+  pages.lamps = function (sub) {
+    view.paid = sub === 'unpaid' ? 'n' : sub === 'paid' ? 'y' : '';
+    return lampTabs(view.paid ? 'lamps/' + sub : 'lamps') + '<div class="head"><span></span><button class="primary" data-act="pickForLamp">＋ 登記點燈</button></div><div class="filters">' +
       '<select id="year" aria-label="年度">' + yearOptions(view.year) + '</select>' +
       '<select id="type" aria-label="燈種"><option value="">全部燈種</option>' + lampTypes().map(function (t) { return '<option value="' + esc(t.id) + '"' + (view.type === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select>' +
-      '<select id="paid" aria-label="收款狀態"><option value="">全部</option><option value="y"' + (view.paid === 'y' ? ' selected' : '') + '>已收款</option><option value="n"' + (view.paid === 'n' ? ' selected' : '') + '>未收款</option></select>' +
       '<input type="search" id="q" placeholder="搜尋姓名、電話、地址" value="' + esc(view.q) + '">' +
       '<button data-act="roster">列印燈牌名冊</button><button data-act="rosterCsv">匯出 Excel(CSV)</button></div><div id="list">' + lampList() + '</div>';
   };
@@ -384,7 +392,7 @@
 
   pages.renew = function () {
     var list = renewals(view.year);
-    return '<div class="head"><h1>續燈提醒</h1><select id="year" aria-label="年度">' + yearOptions(view.year) + '</select></div>' +
+    return lampTabs('renew') + '<div class="head"><h2>續燈提醒</h2><select id="year" aria-label="年度">' + yearOptions(view.year) + '</select></div>' +
       '<p class="muted">' + yearLabel(view.year - 1) + '有點燈、' + yearLabel(view.year) + '還沒登記的家戶，共 ' + list.length + ' 戶。</p>' +
       (list.length ? '<p><button data-act="renewCsv">匯出聯絡名單(CSV)</button></p>' : '') +
       table(['戶代表', '聯絡電話', '去年點的燈', ''], list.map(function (r) {
@@ -431,13 +439,13 @@
   function regUrl() { return new URL('register.html', location.href.split('#')[0]).href; }
   pages.online = function () {
     var list = pendingApps();
-    var head = '<h1>線上登記</h1>';
+    var head = lampTabs('online');
     if (!S.cloud) return head + '<p class="empty">雲端版才有線上登記</p>';
     head += settings().regOpen
       ? '<p class="banner">已開放。把這個連結傳給信徒：<br><a href="' + esc(regUrl()) + '" target="_blank" rel="noopener">' + esc(regUrl()) + '</a><br><button data-act="copyReg">複製連結</button></p>'
       : '<p class="banner">目前未開放。請到 <a href="#/settings">設定</a> 勾選「開放信徒線上登記」。</p>';
     return head + (list.length ? list.map(function (a) {
-      return '<article class="consult"><p><b>' + esc(a.contact) + '</b>　' + esc(a.phone) + '　<span class="tag">' + yearLabel(a.year) + '</span><span class="tag">編號 ' + esc(a.code) + '</span></p><p class="muted">' + esc(a.address) + '　' + roc(a.createdAt.slice(0, 10)) + ' 送出</p>' +
+      return '<article class="consult"><p><b>' + esc(a.contact) + '</b>　' + esc(a.phone) + '　<span class="tag">' + yearLabel(a.year) + '</span><span class="tag">編號 ' + esc(a.code) + '</span></p><p class="muted">' + esc(a.address) + '　' + roc(a.createdAt.slice(0, 10)) + ' 送出' + (a.pay ? '　繳費方式：<b>' + esc(a.pay) + '</b>' : '') + '</p>' +
         table(['點燈人', '生日', '燈別', ''], a.people.map(function (p) {
           return '<tr><td>' + esc(p.name) + '</td><td>' + esc(lunarText(findBeliever(p, a) || {}) || lunarText(p) || '未填') + '</td><td>' + p.lamps.map(function (t) { return esc(typeName(t)); }).join('、') + '</td><td>' + (findBeliever(p, a) ? '<span class="tag ok">已有資料</span>' : '<span class="tag">新信徒</span>') + '</td></tr>';
         })) + (a.note ? '<p>備註：' + esc(a.note) + '</p>' : '') +
@@ -464,7 +472,7 @@
         seen.add(key);
         var lid = S.uid() + lampIds.length;
         lampIds.push(lid);
-        ops.push(['lamps', { id: lid, believerId: bid, typeId: t, year: a.year, amount: Number(type.price) || 0, date: today() }]);
+        ops.push(['lamps', { id: lid, believerId: bid, typeId: t, year: a.year, amount: Number(type.price) || 0, date: today(), pay: a.pay || '' }]);
       });
     });
     if (known && !known.familyId && a.people.length > 1) ops.push(['believers', { id: known.id, familyId: familyId }]);
@@ -539,7 +547,7 @@
   pages.settings = function () {
     var t = settings(), conflicts = S.conflicts();
     var html = '<h1>設定</h1><h2>宮廟資料（印在收據上）</h2><form id="temple" class="grid">' + field('宮廟名稱', 'name', t.name) + field('電話', 'phone', t.phone) + field('地址', 'address', t.address, 'class="addr"') +
-      (S.cloud ? '<label class="check"><input type="checkbox" name="regOpen"' + (t.regOpen ? ' checked' : '') + '>開放信徒線上登記</label>' + field('線上登記的繳費說明（例：請於 7 日內至宮內繳費）', 'regNote', t.regNote, 'class="addr" maxlength="200"') : '') + '<div><button class="primary">儲存</button></div></form>' +
+      (S.cloud ? '<label class="check"><input type="checkbox" name="regOpen"' + (t.regOpen ? ' checked' : '') + '>開放信徒線上登記</label>' + field('線上登記的繳費說明（例：請於 7 日內至宮內繳費）', 'regNote', t.regNote, 'class="addr" maxlength="200"') + field('匯款帳號（銀行、帳號、戶名；信徒選匯款時顯示）', 'bank', t.bank, 'class="addr" maxlength="200"') : '') + '<div><button class="primary">儲存</button></div></form>' +
       '<div class="head"><h2>燈種與金額</h2><button data-act="newType">＋ 新增燈種</button></div>' +
       table(['燈種', '金額', '狀態', ''], lampTypes().map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + money(x.price) + '</td><td>' + (x.off ? '停用' : '使用中') + '</td><td><button class="ghost small" data-act="editType" data-id="' + esc(x.id) + '">修改</button> <button class="danger small" data-act="delType" data-id="' + esc(x.id) + '">刪除</button></td></tr>'; })) +
       '<h2>備份</h2><p class="muted">' + (S.cloud ? '資料存在雲端硬碟，每天自動備份；這裡可另外下載一份。' : '目前資料只存在這台電腦的瀏覽器裡。清除瀏覽資料或電腦故障會遺失，請定期下載備份。') + '</p>' +
@@ -662,7 +670,7 @@
     var parts = location.hash.replace(/^#\//, '').split('/'), name = pages[parts[0]] ? parts[0] : 'home';
     $('#main').innerHTML = pages[name](parts[1]);
     $$('nav a').forEach(function (a) {
-      var on = a.getAttribute('href') === '#/' + (name === 'believer' ? 'believers' : name);
+      var on = a.getAttribute('href') === '#/' + (name === 'believer' ? 'believers' : name === 'online' || name === 'renew' ? 'lamps' : name);
       a.classList.toggle('on', on);
     });
     $('nav a[href="#/consults"]').hidden = !canConsult();

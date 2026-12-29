@@ -13,6 +13,8 @@
       .then(function (j) { if (!j.ok) throw new Error(j.message || '系統忙碌，請稍後再試'); return j; });
   }
 
+  function bankText() { return info.bank ? '匯款帳號：' + info.bank : '匯款帳號將另行通知'; }
+
   function addPerson() {
     if ($$('.person').length >= 10) return;
     var n = ++count, d = document.createElement('fieldset');
@@ -53,7 +55,7 @@
     var f = e.target, body;
     $('#err').textContent = '';
     try {
-      body = { action: 'register', year: year, contact: f.contact.value.trim(), phone: f.phone.value.trim(), address: f.address.value.trim(), note: f.note.value.trim(), website: f.website.value, consent: f.consent.checked, people: $$('.person').map(readPerson) };
+      body = { action: 'register', year: year, contact: f.contact.value.trim(), phone: f.phone.value.trim(), address: f.address.value.trim(), note: f.note.value.trim(), website: f.website.value, pay: f.pay.value,consent: f.consent.checked, people: $$('.person').map(readPerson) };
     } catch (err) { $('#err').textContent = err.message; return; }
     $('#send').disabled = true;
     $('#send').textContent = '送出中…';
@@ -62,7 +64,8 @@
       f.hidden = true;
       $('#done').hidden = false;
       $('#done').innerHTML = '<div class="consult"><h2>已收到您的登記</h2><p>登記編號 <b>' + esc(j.code) + '</b></p><p>' + esc(sum) + '</p>' +
-        (info.payNote ? '<p>' + esc(info.payNote) + '</p>' : '') + '<p class="muted">本宮確認後才算完成登記，建議截圖保存本畫面。' + (info.phone ? '如有問題請電 ' + esc(info.phone) : '') + '</p></div>';
+        (info.bank !== undefined ? '<p>繳費方式：' + esc(f.pay.value) + '</p>' + (f.pay.value === '匯款' ? '<p>' + esc(bankText()) + '</p>' : '') : '') +
+        (info.payNote ? '<p>' + esc(info.payNote) + '</p>' : '') +'<p class="muted">本宮確認後才算完成登記，建議截圖保存本畫面。' + (info.phone ? '如有問題請電 ' + esc(info.phone) : '') + '</p></div>';
       window.scrollTo(0, 0);
     }).catch(function (err) {
       $('#err').textContent = '送出失敗：' + err.message;
@@ -83,6 +86,12 @@
     $('#form').hidden = false;
     addPerson();
     total();
+    // 舊版後端沒有 bank 欄位、也不會存繳費方式，就先不顯示
+    if (j.bank !== undefined) {
+      $('#payBox').hidden = false;
+      $('#bankInfo').textContent = bankText();
+      $('#payBox').addEventListener('change', function (e) { $('#bankInfo').hidden = e.target.value !== '匯款'; });
+    }
     $('#add').onclick = addPerson;
     $('#people').addEventListener('click', function (e) { if (e.target.closest('[data-remove]')) { e.target.closest('.person').remove(); total(); } });
     $('#form').addEventListener('change', total);
