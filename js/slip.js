@@ -51,6 +51,12 @@
       $('#done').hidden = false;
       $('#done').innerHTML = '<div class="consult"><h2>' + label + '已送出</h2><p class="n"></p><p class="muted">本宮確認後才算完成，建議截圖保存本畫面。</p><p><button type="button" id="again">再填一張</button></p></div>';
       $('#done .n').textContent = '單號 ' + j.no + '　金額 $' + Number(f.amount.value).toLocaleString('zh-TW');
+      if (files.length) {
+        var note = document.createElement('p');
+        note.className = 'banner';
+        note.textContent = '請在紙本收據上寫附件編號：' + files.map(function (x, n) { return j.no + '-' + (n + 1); }).join('、');
+        $('#done .n').after(note);
+      }
       $('#again').onclick = function () { location.reload(); };
       window.scrollTo(0, 0);
     } catch (err) {
