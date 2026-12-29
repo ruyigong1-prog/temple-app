@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#8c1c13">
+<meta name="robots" content="noindex">
+<title>填寫單據</title>
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<main class="reg">
+  <img class="logo" src="logo-full.png" alt="湄洲如意宮" width="200">
+  <h1 id="temple">填寫單據</h1>
+  <p id="state" role="status">載入中…</p>
+  <form id="form" hidden>
+    <div class="grid">
+      <label><span id="whoLabel"></span><input name="applicant" required maxlength="30"></label>
+      <label>名稱 *<input name="title" required maxlength="50"></label>
+      <label>金額 *<input name="amount" required type="number" min="1" inputmode="numeric"></label>
+      <label id="payeeBox">廠商名稱 *<input name="payee" maxlength="50"></label>
+      <label>類別<select name="category" id="category"></select></label>
+      <label><span id="methodLabel"></span><select name="method"><option>現金</option><option>匯款</option><option>其他</option></select></label>
+    </div>
+    <label>用途 *<textarea name="item" rows="2" required maxlength="100"></textarea></label>
+    <label>附件（收據、發票照片或 PDF，最多 3 個）<input type="file" id="files" accept="image/*,application/pdf" multiple></label>
+    <input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <p class="err" id="err" role="alert"></p>
+    <p><button class="primary" id="send">送出</button></p>
+  </form>
+  <section id="done" hidden></section>
+</main>
+<script src="config.js"></script>
+<script src="js/slip.js"></script>
+</body>
+</html>
