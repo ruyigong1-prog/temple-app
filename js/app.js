@@ -466,7 +466,7 @@
         var ops = '';
         if (slipOpen(c)) ops = (isAdmin() ? btn('payClaim', c.id, income ? '已收款' : '付款完成', 'primary') : '') + btn('editClaim', c.id, '修改', 'ghost') + (isAdmin() && !income ? btn('rejectClaim', c.id, '退回', 'danger') : '') + btn('delClaim', c.id, '刪除', 'danger');
         ops += btn('printClaim', c.id, '列印', 'ghost');
-        return '<tr><td>' + esc(c.no) + '<br><span class="muted">' + roc(c.date) + '</span>' + (c.source === 'link' ? '<br><span class="tag warn">連結填寫</span>' : '') + '</td><td>' + esc(c.applicant) + '</td><td>' + esc(c.title || c.item) + (c.payee ? '<br><span class="muted">' + esc(c.payee) + '</span>' : '') + '</td><td>' + esc(c.item) + (c.files && c.files.length ? '<br>' + fileButtons(c.files, 'open', c.id, c.no) : '') + '</td><td>' + money(c.amount) + '</td><td><span class="tag' + (c.status === 'paid' ? ' ok' : slipOpen(c) ? ' warn' : '') + '">' + slipStatus(c) + '</span><br>' + ops + '</td></tr>';
+        return '<tr><td>' + esc(c.no) + '<br><span class="muted">' + roc(c.date) + '</span>' + (c.source === 'link' ? '<br><span class="tag warn">連結填寫</span>' : '') + '</td><td>' + esc(c.applicant) + '</td><td>' + esc(c.title || c.item) + (c.payee ? '<br><span class="muted">' + esc(c.payee) + '</span>' : '') + '</td><td>' + esc(c.item) + (c.files && c.files.length ? '<br>' + fileButtons(c.files, 'open', c.id) : '') + '</td><td>' + money(c.amount) + '</td><td><span class="tag' + (c.status === 'paid' ? ' ok' : slipOpen(c) ? ' warn' : '') + '">' + slipStatus(c) + '</span><br>' + ops + '</td></tr>';
       }), income ? '還沒有入帳單' : '還沒有請款單');
   }
 
@@ -528,26 +528,29 @@
     var j = await S.api('upload', { name: p.name, data: p.data });
     return { name: p.name, id: j.id };
   }
-  // 附件編號＝單號-序號，寫在紙本上對應；刪掉某個附件，其他編號不變
-  function withCodes(files, no) {
-    var max = 0;
-    (files || []).forEach(function (f) { if (f.code) max = Math.max(max, Number(f.code.split('-').pop()) || 0); });
-    return (files || []).map(function (f) { return f.code || !no ? f : Object.assign({}, f, { code: no + '-' + (++max) }); });
+  // 附件編號＝民國年月-流水號。雲端模式由後端統一發號（避免重號），本機模式在這裡發
+  function assignCodes(files) {
+    if (S.cloud) return files;
+    var d = today(), ym = (+d.slice(0, 4) - 1911) + d.slice(5, 7), max = 0;
+    var seen = function (f) { if (f.code && f.code.indexOf(ym + '-') === 0) max = Math.max(max, Number(f.code.split('-')[1]) || 0); };
+    S.all('claims').forEach(function (c) { (c.files || []).forEach(seen); });
+    files.forEach(seen);
+    return files.map(function (f) { return f.code ? f : Object.assign({}, f, { code: ym + '-' + String(++max).padStart(3, '0') }); });
   }
-  function fileCodes(c) { return c ? withCodes(c.files, c.no).map(function (f) { return f.code; }).join('、') : ''; }
-  function fileButtons(files, act, claimId, no) {
-    files = withCodes(files, no);
+  function fileCodes(c) { return ((c && c.files) || []).map(function (f) { return f.code; }).filter(Boolean).join('、'); }
+  function fileButtons(files, act, claimId) {
+    files = files || [];
     return files.map(function (f, i) {
       return '<button type="button" class="ghost small" data-' + (act === 'rm' ? 'rm="' + i + '"' : 'act="openFile" data-id="' + esc(claimId) + ':' + i + '"') + '>' + (act === 'rm' ? '✕ ' : '📎 ') + esc(f.code || f.name) + '</button> ';
     }).join('');
   }
   async function openFile(key) {
-    var p = key.split(':'), c = S.get('claims', p[0]), f = c && withCodes(c.files, c.no)[+p[1]];
+    var p = key.split(':'), c = S.get('claims', p[0]), f = c && (c.files || [])[+p[1]];
     if (!f) return;
     try {
       var data = f.data || (await S.api('file', { id: f.id })).data;
       var pdf = data.indexOf('data:application/pdf') === 0;
-      modal('附件 ' + f.code, '<p class="muted">' + esc(f.name) + '</p>' + (pdf ? '' : '<img src="' + esc(data) + '" alt="附件" style="max-width:100%">') + '<p><a href="' + esc(data) + '" download="' + esc(f.code + '_' + f.name) + '">下載附件</a></p>');
+      modal('附件 ' + (f.code || '（編號產生中）'), '<p class="muted">' + esc(f.name) + '</p>' + (pdf ? '' : '<img src="' + esc(data) + '" alt="附件" style="max-width:100%">') + '<p><a href="' + esc(data) + '" download="' + esc((f.code ? f.code + '_' : '') + f.name) + '">下載附件</a></p>');
     } catch (e) { alert('附件讀取失敗：' + e.message); }
   }
   function claimForm(c, income) {
@@ -555,7 +558,7 @@
     income = income || isIn(c);
     var who = income ? '繳款人名稱' : '請款人名稱', label = income ? '入帳單' : '請款單';
     var cats = income ? INCOME_CATS.filter(function (x) { return x !== '期初結餘'; }) : EXPENSE_CATS;
-    var me = S.cloud && S.auth.me(), files = withCodes(c.files, c.no), busy = false;
+    var me = S.cloud && S.auth.me(), files = (c.files || []).slice(), busy = false;
     var d = modal((c.id ? '修改' : '新增') + label,
       '<div class="grid">' + field(who + ' *', 'applicant', c.applicant || (!income && me && me.name), 'required maxlength="30"') + field('名稱 *', 'title', c.title, 'required maxlength="50"') + field('金額 *', 'amount', c.amount, 'type="number" min="1" required') +
       (income ? '' : field('廠商名稱 *', 'payee', c.payee, 'required maxlength="50"')) + field(income ? '收款日期' : '請款日期', 'date', c.date || today(), 'type="date" required') +
@@ -569,7 +572,7 @@
         var payee = (v.payee || '').trim();
         if (!v.title.trim() || !v.item.trim() || !v.applicant.trim() || (!income && !payee)) return (income ? '名稱、用途、' : '名稱、廠商名稱、用途、') + who + '都要填';
         var id = c.id || S.uid(), no = c.no || roc(v.date).replace(/\//g, '') + '-' + id.slice(-3).toUpperCase();
-        S.put('claims', { id: id, no: no, status: 'pending', title: v.title.trim(), date: v.date, applicant: v.applicant.trim(), category: v.category, amount: Number(v.amount), payee: payee, type: income ? 'in' : 'out', method: v.method, item: v.item.trim(), files: withCodes(files, no) });
+        S.put('claims', { id: id, no: no, status: 'pending', title: v.title.trim(), date: v.date, applicant: v.applicant.trim(), category: v.category, amount: Number(v.amount), payee: payee, type: income ? 'in' : 'out', method: v.method, item: v.item.trim(), files: assignCodes(files) });
       });
     var show = function () { $('.filelist', d).innerHTML = fileButtons(files, 'rm'); };
     show();
