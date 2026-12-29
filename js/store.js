@@ -200,7 +200,7 @@
     });
     meta.seq = j.seq;
     // 權限改變：拿掉問事權限要清掉本機資料；重新開放要整份重抓
-    var had = auth.state.me.consult;
+    var had = auth.state.me.consult, hadBooks = !!auth.state.me.books;
     auth.state.me = j.me; auth.save();
     if (!j.me.consult && data.consults.size) {
       data.consults = new Map();
@@ -208,9 +208,18 @@
       tx.objectStore('rec').delete(IDBKeyRange.bound('consults/', 'consults/￿'));
       touched.forEach(function (v, k) { if (v[0] === 'consults') touched.delete(k); });
     } else if (j.me.consult && had === false) { meta.seq = 0; refetch = true; }
+    // 會計權限同樣處理：拿掉就清本機帳目，開放就整份重抓
+    if (!j.me.books && (data.ledger.size || data.claims.size)) {
+      var tb = db.transaction('rec', 'readwrite');
+      ['ledger', 'claims'].forEach(function (c) {
+        data[c] = new Map();
+        tb.objectStore('rec').delete(IDBKeyRange.bound(c + '/', c + '/￿'));
+        touched.forEach(function (v, k) { if (v[0] === c) touched.delete(k); });
+      });
+    } else if (j.me.books && !hadBooks) { meta.seq = 0; refetch = true; }
     await write(Array.from(touched.values()), true);
     setStatus(pendingCount() ? 'pending' : 'ok');
-    if (touched.size || had !== j.me.consult) emit();
+    if (touched.size || had !== j.me.consult || hadBooks !== !!j.me.books) emit();
     if (pendingCount() || refetch) schedule();
   }
   function schedule() {

@@ -413,6 +413,7 @@
   function slipStatus(c) {
     if (c.status === 'paid') return isIn(c) ? '已收款' : '付款完成';
     if (c.status === 'rejected') return '已退回';
+    if (c.status === 'void') return '已作廢';
     return isIn(c) ? '待收款' : '待付款';
   }
   function slipOpen(c) { return c.status === 'pending' || c.status === 'approved'; }
@@ -465,8 +466,9 @@
       table(['單號／日期', income ? '繳款人' : '請款人', income ? '名稱' : '名稱／廠商', '用途／附件', '金額', '狀態／操作'], list.map(function (c) {
         var ops = '';
         if (slipOpen(c)) ops = (isAdmin() ? btn('payClaim', c.id, income ? '已收款' : '付款完成', 'primary') : '') + btn('editClaim', c.id, '修改', 'ghost') + (isAdmin() && !income ? btn('rejectClaim', c.id, '退回', 'danger') : '') + btn('delClaim', c.id, '刪除', 'danger');
+        if (c.status === 'paid' && isAdmin()) ops += btn('voidClaim', c.id, '作廢', 'danger');
         ops += btn('printClaim', c.id, '列印', 'ghost');
-        return '<tr><td>' + esc(c.no) + '<br><span class="muted">' + roc(c.date) + '</span>' + (c.source === 'link' ? '<br><span class="tag warn">連結填寫</span>' : '') + '</td><td>' + esc(c.applicant) + '</td><td>' + esc(c.title || c.item) + (c.payee ? '<br><span class="muted">' + esc(c.payee) + '</span>' : '') + '</td><td>' + esc(c.item) + (c.files && c.files.length ? '<br>' + fileButtons(c.files, 'open', c.id) : '') + '</td><td>' + money(c.amount) + '</td><td><span class="tag' + (c.status === 'paid' ? ' ok' : slipOpen(c) ? ' warn' : '') + '">' + slipStatus(c) + '</span><br>' + ops + '</td></tr>';
+        return '<tr><td>' + esc(c.no) + '<br><span class="muted">' + roc(c.date) + '</span>' + (c.source === 'link' ? '<br><span class="tag warn">連結填寫</span>' : '') + '</td><td>' + esc(c.applicant) + '</td><td>' + esc(c.title || c.item) + (c.payee ? '<br><span class="muted">' + esc(c.payee) + '</span>' : '') + '</td><td>' + esc(c.item) + (c.files && c.files.length ? '<br>' + fileButtons(c.files, 'open', c.id) : '') + '</td><td>' + money(c.amount) + '</td><td><span class="tag' + (c.status === 'paid' ? ' ok' : slipOpen(c) ? ' warn' : '') + '">' + slipStatus(c) + '</span><br>' + (c.status === 'void' ? '<span class="muted">' + esc(c.voidReason || '') + '</span><br>' : '') + ops + '</td></tr>';
       }), income ? '還沒有入帳單' : '還沒有請款單');
   }
 
@@ -600,13 +602,14 @@
     var income = isIn(c), row = function (k, v) { return '<tr><th>' + k + '</th><td>' + esc(v) + '</td></tr>'; };
     printHtml('<div class="receipt"><h1>' + esc(settings().name || '') + '　' + (income ? '入帳單' : '請款單') + '</h1><table>' + row('單號', c.no) + row('名稱', c.title || c.item) + (income ? '' : row('廠商名稱', c.payee)) + row('用途', c.item) + row('金額', money(c.amount)) +
       row(income ? '收款日期' : '請款日期', roc(c.date)) + row(income ? '繳款人名稱' : '請款人名稱', c.applicant) + row('類別', c.category) + row(income ? '收款方式' : '付款方式', c.method) + row('附件編號', fileCodes(c) || '無') +
-      row('狀態', slipStatus(c)) + (c.paidDate && !income ? row('付款日期', roc(c.paidDate)) : '') +
+      row('狀態', slipStatus(c) + (c.status === 'void' ? '（' + (c.voidReason || '') + '）' : '')) + (c.paidDate && !income ? row('付款日期', roc(c.paidDate)) : '') +
       '</table><p class="sign">' + (income ? '繳款人：＿＿＿＿　　經收：＿＿＿＿' : '請款人：＿＿＿＿　　會計：＿＿＿＿') + '</p></div>');
   }
 
   pages.money = function (sub) {
-    if (canBooks() && (sub === 'claims' || sub === 'income')) return claimsPage(sub === 'income');
-    if (canBooks() && sub !== 'lamps') return ledgerPage();
+    if (!canBooks()) return '<h1>會計</h1><p class="empty">你沒有查看會計的權限，請聯絡管理員</p>';
+    if (sub === 'claims' || sub === 'income') return claimsPage(sub === 'income');
+    if (sub !== 'lamps') return ledgerPage();
     var lamps = lampsOf(view.year), rows = lampTypes().map(function (t) {
       var l = lamps.filter(function (x) { return x.typeId === t.id; });
       var paid = l.filter(function (x) { return x.receiptId; });
@@ -616,7 +619,7 @@
     var rs = moneyData(), total = rs.reduce(function (n, r) { return n + r.total; }, 0);
     var by = {};
     rs.forEach(function (r) { by[r.method] = (by[r.method] || 0) + r.total; });
-    return (canBooks() ? moneyTabs('money/lamps') : '') + '<div class="head"><h2>收費與帳款</h2><select id="year" aria-label="年度">' + yearOptions(view.year) + '</select></div>' +
+    return moneyTabs('money/lamps') + '<div class="head"><h2>收費與帳款</h2><select id="year" aria-label="年度">' + yearOptions(view.year) + '</select></div>' +
       '<h2>' + yearLabel(view.year) + '各燈種</h2>' + table(['燈種', '盞數', '應收', '已收', '未收'], rows) +
       '<h2>收款明細</h2><div class="filters"><label>從<input type="date" id="from" value="' + view.from + '"></label><label>到<input type="date" id="to" value="' + view.to + '"></label><button data-act="moneyCsv">匯出 CSV</button></div>' +
       '<p class="total">期間實收 ' + money(total) + '　' + Object.keys(by).map(function (k) { return esc(k) + ' ' + money(by[k]); }).join('、') + '</p>' +
@@ -771,11 +774,11 @@
   }
   function usersForm() {
     S.api('users').then(function (j) {
-      modal('人員與權限', '<p class="hint">一行一位：Gmail, 名字, 是否可看問事(是/否)。管理員帳號固定在後端設定，不用列在這裡。</p>' +
-        area('名單', 'list', j.users.map(function (u) { return [u.email, u.name, u.consult ? '是' : '否'].join(', '); }).join('\n'), 8),
+      modal('人員與權限', '<p class="hint">一行一位：Gmail, 名字, 可看問事(是/否), 可看會計(是/否)。管理員帳號固定在後端設定，不用列在這裡。</p>' +
+        area('名單', 'list', j.users.map(function (u) { return [u.email, u.name, u.consult ? '是' : '否', u.books ? '是' : '否'].join(', '); }).join('\n'), 8),
         function (v) {
           var users = v.list.split('\n').map(function (l) { return l.split(/[,，]/).map(function (s) { return s.trim(); }); }).filter(function (p) { return p[0]; })
-            .map(function (p) { return { email: p[0].toLowerCase(), name: p[1] || p[0], consult: p[2] === '是' }; });
+            .map(function (p) { return { email: p[0].toLowerCase(), name: p[1] || p[0], consult: p[2] === '是', books: p[3] === '是' }; });
           if (users.some(function (u) { return !/^\S+@\S+\.\S+$/.test(u.email); })) return 'Email 格式有誤';
           S.api('saveUsers', { users: users }).then(function () { alert('名單已更新'); }, function (e) { alert('儲存失敗：' + e.message); });
         });
@@ -868,6 +871,16 @@
       // 帳目編號固定，重複按也只會記一筆
       S.putMany([['claims', { id: id, status: 'paid', paidDate: today() }], ['ledger', { id: 'c_' + id, claimId: id, kind: income ? '收入' : '支出', date: today(), category: c.category, amount: c.amount, method: c.method, item: (income ? '入帳 ' : '請款 ') + c.no + '　' + (c.title || c.item) + '（' + (income ? c.applicant : c.payee || c.applicant) + '）' }]]);
     },
+    voidClaim: function (id) {
+      var c = S.get('claims', id);
+      modal('作廢' + (isIn(c) ? '入帳單 ' : '請款單 ') + c.no,
+        '<p>金額 ' + money(c.amount) + '。作廢後收支帳不再計入這筆，單據保留並標示已作廢，不能復原。</p>' + field('作廢原因 *', 'reason', '', 'required maxlength="50"'),
+        function (v) {
+          if (!v.reason.trim()) return '請填作廢原因';
+          S.put('claims', { id: id, status: 'void', voidReason: v.reason.trim(), voidDate: today(), voidBy: (S.cloud && S.auth.me().name) || '管理員' });
+          S.del('ledger', 'c_' + id);
+        }, '確定作廢');
+    },
     slipLink: function (type) { slipLink(type); },
     openFile: function (key) { openFile(key); },
     printClaim: function (id) { printClaim(S.get('claims', id)); },
@@ -896,6 +909,7 @@
       a.classList.toggle('on', on);
     });
     $('nav a[href="#/consults"]').hidden = !canConsult();
+    $('nav a[href="#/money"]').hidden = !canBooks();
     var n = pendingApps().length;
     $('#pendingCount').hidden = !n;
     $('#pendingCount').textContent = n;
