@@ -85,6 +85,17 @@
     return out;
   }
 
+  // 某流年犯太歲的生肖：值、沖為正沖，刑、害、破為偏沖（沿用本宮公告的說法）
+  function taisuiText(flowYear) {
+    var main = [], side = [];
+    for (var y = flowYear; y > flowYear - 12; y--) {
+      var t = taisui(y, flowYear);
+      if (!t.length) continue;
+      (t[0] === '值' || t[0] === '沖' ? main : side).push(animal(y));
+    }
+    return '正沖：' + main.join('、') + '　偏沖：' + side.join('、');
+  }
+
   var HOURS = ['', '子時', '丑時', '寅時', '卯時', '辰時', '巳時', '午時', '未時', '申時', '酉時', '戌時', '亥時', '吉時'];
 
   // 把各種寫法的日期讀成 {y,m,d}（西元）。支援 74/3/5、民國74年3月5日、1985-03-05、0740305、Excel 日期序號
@@ -103,7 +114,7 @@
     return { y: y, m: m, d: d };
   }
 
-  var api = { solarToLunar: solarToLunar, lunarToSolar: lunarToSolar, todayLunar: todayLunar, ganzhi: ganzhi, animal: animal, taisui: taisui, parseDate: parseDate, validSolar: validSolar, HOURS: HOURS };
+  var api = { solarToLunar: solarToLunar, lunarToSolar: lunarToSolar, todayLunar: todayLunar, ganzhi: ganzhi, animal: animal, taisui: taisui, taisuiText: taisuiText, parseDate: parseDate, validSolar: validSolar, HOURS: HOURS };
   root.Cal = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

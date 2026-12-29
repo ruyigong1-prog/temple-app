@@ -82,6 +82,7 @@
     var l = window.Cal.todayLunar();
     year = l.m >= 11 ? l.y + 1 : l.y;
     $('#yearText').textContent = '本次登記：' + (year - 1911) + ' ' + window.Cal.ganzhi(year) + '年（' + window.Cal.animal(year) + '年）';
+    $('#taisui').textContent = '犯太歲　' + window.Cal.taisuiText(year) + '，建議上述生肖安奉太歲燈';
     $('#state').textContent = '';
     $('#form').hidden = false;
     addPerson();

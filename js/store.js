@@ -4,7 +4,7 @@
  */
 (function (root) {
   'use strict';
-  var COLS = ['believers', 'consults', 'lampTypes', 'lamps', 'receipts', 'settings', 'applications'];
+  var COLS = ['believers', 'consults', 'lampTypes', 'lamps', 'receipts', 'settings', 'applications', 'ledger', 'claims'];
   var cfg = root.TEMPLE_CONFIG || {};
   var cloud = !!(cfg.cloudUrl && cfg.clientId);
   var data = {}, meta = { seq: 0, conflicts: [] }, db = null;
