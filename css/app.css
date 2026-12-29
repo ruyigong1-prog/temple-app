@@ -90,3 +90,6 @@ nav .count { background: #f2c14e; color: var(--red); border-radius: 10px; paddin
 .reg h1 { text-align: center; }
 .brand { display: flex; padding: 4px 4px 4px 0; }
 img.logo { height: auto; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.tabs a { padding: 8px 14px; border: 1px solid var(--red); border-radius: 20px; color: var(--red); text-decoration: none; white-space: nowrap; }
+.tabs a.on { background: var(--red); color: #fff; font-weight: bold; }
