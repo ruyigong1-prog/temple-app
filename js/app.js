@@ -461,13 +461,41 @@
     var rank = function (c) { return slipOpen(c) ? 0 : c.status === 'paid' ? 1 : 2; };
     var list = slips(income).sort(function (a, b) { return rank(a) - rank(b) || String(b.createdAt).localeCompare(String(a.createdAt)); });
     var btn = function (act, id, text, cls) { return '<button class="' + cls + ' small" data-act="' + act + '" data-id="' + esc(id) + '">' + text + '</button> '; };
-    return moneyTabs(income ? 'money/income' : 'money/claims') + '<p><button class="primary" data-act="' + (income ? 'newSlip' : 'newClaim') + '">＋ 新增' + (income ? '入帳單' : '請款單') + '</button></p>' +
+    return moneyTabs(income ? 'money/income' : 'money/claims') + '<p><button class="primary" data-act="' + (income ? 'newSlip' : 'newClaim') + '">＋ 新增' + (income ? '入帳單' : '請款單') + '</button> <button data-act="slipLink" data-id="' + (income ? 'in' : 'out') + '">填寫連結</button></p>' +
       table(['單號／日期', income ? '繳款人' : '請款人', income ? '名稱' : '名稱／廠商', '用途／附件', '金額', '狀態／操作'], list.map(function (c) {
         var ops = '';
         if (slipOpen(c)) ops = (isAdmin() ? btn('payClaim', c.id, income ? '已收款' : '付款完成', 'primary') : '') + btn('editClaim', c.id, '修改', 'ghost') + (isAdmin() && !income ? btn('rejectClaim', c.id, '退回', 'danger') : '') + btn('delClaim', c.id, '刪除', 'danger');
         ops += btn('printClaim', c.id, '列印', 'ghost');
-        return '<tr><td>' + esc(c.no) + '<br><span class="muted">' + roc(c.date) + '</span></td><td>' + esc(c.applicant) + '</td><td>' + esc(c.title || c.item) + (c.payee ? '<br><span class="muted">' + esc(c.payee) + '</span>' : '') + '</td><td>' + esc(c.item) + (c.files && c.files.length ? '<br>' + fileButtons(c.files, 'open', c.id) : '') + '</td><td>' + money(c.amount) + '</td><td><span class="tag' + (c.status === 'paid' ? ' ok' : slipOpen(c) ? ' warn' : '') + '">' + slipStatus(c) + '</span><br>' + ops + '</td></tr>';
+        return '<tr><td>' + esc(c.no) + '<br><span class="muted">' + roc(c.date) + '</span>' + (c.source === 'link' ? '<br><span class="tag warn">連結填寫</span>' : '') + '</td><td>' + esc(c.applicant) + '</td><td>' + esc(c.title || c.item) + (c.payee ? '<br><span class="muted">' + esc(c.payee) + '</span>' : '') + '</td><td>' + esc(c.item) + (c.files && c.files.length ? '<br>' + fileButtons(c.files, 'open', c.id) : '') + '</td><td>' + money(c.amount) + '</td><td><span class="tag' + (c.status === 'paid' ? ' ok' : slipOpen(c) ? ' warn' : '') + '">' + slipStatus(c) + '</span><br>' + ops + '</td></tr>';
       }), income ? '還沒有入帳單' : '還沒有請款單');
+  }
+
+  // 免登入填寫連結：網址帶金鑰，更換金鑰後舊連結失效
+  function slipLink(type) {
+    var key = settings().slipKey;
+    var fresh = function () { return Array.from(crypto.getRandomValues(new Uint8Array(12)), function (b) { return b.toString(16).padStart(2, '0'); }).join(''); };
+    if (!key) {
+      if (!isAdmin()) return alert('請管理員先按一次「填寫連結」啟用');
+      key = fresh();
+      S.put('settings', { id: 'temple', slipKey: key });
+    }
+    var url = new URL('slip.html', location.href.split(/[?#]/)[0]).href + '#t=' + type + '&k=' + key;
+    var d = modal((type === 'in' ? '入帳單' : '請款單') + '填寫連結',
+      '<label class="wide">把這個連結傳給要填寫的人，不需登入<textarea readonly rows="4">' + esc(url) + '</textarea></label>' +
+      '<p><button type="button" class="primary" data-copy>複製連結</button> ' + (isAdmin() ? '<button type="button" class="danger small" data-reset>更換連結（舊的失效）</button>' : '') + '</p>' +
+      '<p class="muted">拿到連結的人只能送單，看不到任何資料。剛產生的連結請等右上角顯示「已同步」再傳。</p>');
+    $('[data-copy]', d).onclick = function (e) {
+      var box = $('textarea', d), done = function () { e.target.textContent = '已複製'; };
+      var manual = function () { box.select(); e.target.textContent = '請長按或按 Ctrl+C 複製'; };
+      if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, manual); else manual();
+    };
+    var reset = $('[data-reset]', d);
+    if (reset) reset.onclick = function () {
+      if (!confirm('更換後，之前傳出去的請款單與入帳單連結都會失效。確定？')) return;
+      S.put('settings', { id: 'temple', slipKey: fresh() });
+      d.close(); d.remove();
+      slipLink(type);
+    };
   }
 
   // 附件：雲端模式存到宮廟雲端硬碟，本機模式直接存在紀錄裡
@@ -829,6 +857,7 @@
       // 帳目編號固定，重複按也只會記一筆
       S.putMany([['claims', { id: id, status: 'paid', paidDate: today() }], ['ledger', { id: 'c_' + id, claimId: id, kind: income ? '收入' : '支出', date: today(), category: c.category, amount: c.amount, method: c.method, item: (income ? '入帳 ' : '請款 ') + c.no + '　' + (c.title || c.item) + '（' + (income ? c.applicant : c.payee || c.applicant) + '）' }]]);
     },
+    slipLink: function (type) { slipLink(type); },
     openFile: function (key) { openFile(key); },
     printClaim: function (id) { printClaim(S.get('claims', id)); },
     newType: function () { typeForm(); },
