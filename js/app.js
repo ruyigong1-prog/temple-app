@@ -700,6 +700,14 @@
       modal('附件 ' + (f.code || '（編號產生中）'), '<p class="muted">' + esc(f.name) + '</p>' + (pdf ? '' : '<img src="' + esc(data) + '" alt="附件" style="max-width:100%">') + '<p><a href="' + esc(data) + '" download="' + esc((f.code ? f.code + '_' : '') + f.name) + '">下載附件</a></p>');
     } catch (e) { alert('附件讀取失敗：' + e.message); }
   }
+  // 以前單據與帳目用過的名稱，常用的排前面（作廢、退回與委員會費不列）
+  function pastTitles(income) {
+    var count = new Map();
+    var add = function (t) { t = (t || '').trim(); if (t) count.set(t, (count.get(t) || 0) + 1); };
+    slips(income).forEach(function (c) { if (c.status !== 'void' && c.status !== 'rejected') add(c.title); });
+    S.all('ledger').forEach(function (e) { if (!e.claimId && !e.memberId && e.kind === (income ? '收入' : '支出') && e.category !== OPENING) add(e.item); });
+    return Array.from(count.keys()).sort(function (a, b) { return count.get(b) - count.get(a); });
+  }
   function claimForm(c, income) {
     c = c || {};
     income = income || isIn(c);
@@ -708,11 +716,12 @@
     var me = S.cloud && S.auth.me(), files = (c.files || []).slice(), busy = false;
     var members = income ? [] : committee(), mine = me && members.some(function (b) { return b.name === me.name; }) ? me.name : '';
     var d = modal((c.id ? '修改' : '新增') + label,
-      '<div class="grid">' + field(who + ' *', 'applicant', c.applicant || mine, 'required maxlength="30"' + (income ? '' : ' list="committeeList" placeholder="點一下選委員，或自行輸入"')) + field(income ? '名稱 *' : '項目 *', 'title', c.title, 'required maxlength="50"') + field('金額 *', 'amount', c.amount, 'type="number" min="1" required') +
+      '<div class="grid">' + field(who + ' *', 'applicant', c.applicant || mine, 'required maxlength="30"' + (income ? '' : ' list="committeeList" placeholder="點一下選委員，或自行輸入"')) + field(income ? '名稱 *' : '項目 *', 'title', c.title, 'required maxlength="50" list="titleList" autocomplete="off"') + field('金額 *', 'amount', c.amount, 'type="number" min="1" required') +
       (income ? '' : field('廠商名稱 *', 'payee', c.payee, 'required maxlength="50"')) + field(income ? '收款日期' : '請款日期', 'date', c.date || today(), 'type="date" required') +
       select('類別', 'category', cats, c.category) +
       select(income ? '收款方式' : '付款方式', 'method', ['現金', '匯款', '其他'], c.method || '現金') + '</div>' +
       area('用途 *', 'item', c.item, 2) +
+      '<datalist id="titleList">' + pastTitles(income).map(function (t) { return '<option value="' + esc(t) + '"></option>'; }).join('') + '</datalist>' +
       '<datalist id="committeeList">' + members.map(function (b) { return '<option value="' + esc(b.name) + '">' + esc(committeeTitle(b)) + '</option>'; }).join('') + '</datalist>' +
       '<label class="wide">附件（收據、發票照片或 PDF，最多 ' + MAX_FILES + ' 個）<input type="file" class="attach" accept="image/*,application/pdf" multiple></label><p class="filelist"></p>',
       function (v) {
