@@ -20,7 +20,10 @@ button.danger { color: var(--red); border-color: var(--red); }
 button.small { font-size: 13px; padding: 2px 8px; }
 .filebtn input { display: none; }
 input, select, textarea { font: inherit; padding: 7px 8px; border: 1px solid #cfc4b4; border-radius: 6px; background: #fff; color: var(--ink); width: 100%; }
-input[type=checkbox] { width: 20px; height: 20px; }
+input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none; }
+.payopts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+.payopts label { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); font-size: 17px; cursor: pointer; }
+.payopts label:has(input:checked) { border-color: var(--red); color: var(--red); font-weight: 700; }
 input[type=search] { margin: 8px 0; }
 label { display: block; font-size: 14px; color: var(--muted); }
 label.check { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
