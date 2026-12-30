@@ -202,6 +202,10 @@
         v.done = !!v.done;
         S.put('consults', Object.assign({ id: c.id }, v));
       });
+    bindPicker(d, people, label);
+  }
+  // 打姓名、電話或地址找信徒，點選後把 id 放進隱藏欄位
+  function bindPicker(d, people, label) {
     var box = $('[name=who]', d), idBox = $('[name=believerId]', d), list = $('.who', d), found = [];
     var pick = function (b) { idBox.value = b.id; box.value = label(b); list.innerHTML = ''; };
     box.oninput = function () {
@@ -509,7 +513,7 @@
   function periodRows() { return bookRows().filter(function (r) { return r.date >= view.bfrom && r.date <= view.bto; }); }
   function moneyTabs(cur) {
     var open = function (income) { return slips(income).filter(slipOpen).length; };
-    return '<h1>會計</h1><div class="tabs">' + [['money', '收支帳'], ['money/claims', '請款單（' + open(false) + '）'], ['money/income', '入帳單（' + open(true) + '）'], ['money/lamps', '點燈收費'], ['money/dues', '委員會費']].map(function (t) {
+    return '<h1>會計</h1><div class="tabs">' + [['money', '收支帳'], ['money/claims', '請款單（' + open(false) + '）'], ['money/income', '入帳單（' + open(true) + '）'], ['money/lamps', '點燈收費']].map(function (t) {
       return '<a href="#/' + t[0] + '"' + (t[0] === cur ? ' class="on"' : '') + '>' + t[1] + '</a>';
     }).join('') + '</div>';
   }
@@ -527,27 +531,56 @@
     return out.map(function (r) { return r[0] === r[1] ? r[0] : r[0] + '-' + r[1]; }).join('、') + (out.length ? '月' : '');
   }
   function duesYear() { return view.duesYear || +today().slice(0, 4); }
-  function duesPage() {
-    var year = duesYear(), members = committee(), total = 0;
-    var records = duesRecords().filter(function (e) { return e.months.some(function (m) { return +m.slice(0, 4) === year; }); })
+  pages.committee = function () {
+    var year = duesYear(), members = committee(), books = canBooks(), total = 0, now = today();
+    // 到目前為止應該繳到幾月
+    var due = year < +now.slice(0, 4) ? 12 : year > +now.slice(0, 4) ? 0 : +now.slice(5, 7);
+    var records = !books ? [] : duesRecords().filter(function (e) { return e.months.some(function (m) { return +m.slice(0, 4) === year; }); })
       .sort(function (a, b) { return b.date.localeCompare(a.date); });
+    var late = 0;
     var rows = members.map(function (b) {
+      var who = '<td>' + link(b.id) + '<br><span class="muted">' + esc(committeeTitle(b)) + '</span></td>';
+      var edit = '<button class="ghost small" data-act="editMember" data-id="' + esc(b.id) + '">修改</button>';
+      if (!books) return '<tr>' + who + '<td>' + esc(b.mobile || b.phone || '') + '</td><td>' + edit + '</td></tr>';
+      var paid = paidMonths(b.id, year);
       var sum = records.filter(function (e) { return e.memberId === b.id; }).reduce(function (n, e) {
         return n + e.amount * e.months.filter(function (m) { return +m.slice(0, 4) === year; }).length / e.months.length;
       }, 0);
       total += sum;
-      var paid = paidMonths(b.id, year);
-      return '<tr><td>' + link(b.id) + '<br><span class="muted">' + esc(committeeTitle(b)) + '</span></td><td>' + (b.fee ? money(b.fee) : '<span class="muted">未設定</span>') + '</td><td>' +
-        (paid.length ? monthsText(paid) : '<span class="muted">尚未繳</span>') + '</td><td>' + money(Math.round(sum)) + '</td><td>' +
-        (paid.length < 12 ? '<button class="primary small" data-act="payDues" data-id="' + esc(b.id) + '">收款</button>' : '<span class="tag">已繳清</span>') + '</td></tr>';
+      var owe = 0;
+      for (var m = 1; m <= due; m++) if (paid.indexOf(m) < 0) owe++;
+      if (owe) late++;
+      var dots = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (m) {
+        var ok = paid.indexOf(m) >= 0;
+        return '<span class="month' + (ok ? ' paid' : m <= due ? ' owe' : '') + '" title="' + m + '月' + (ok ? '已繳' : '未繳') + '">' + m + '</span>';
+      }).join('');
+      return '<tr>' + who + '<td>' + (b.fee ? money(b.fee) : '<span class="muted">未設定</span>') + '</td><td><div class="months">' + dots + '</div>' +
+        (paid.length === 12 ? '<span class="tag ok">全年繳清</span>' : owe ? '<span class="tag warn">欠 ' + owe + ' 個月' + (b.fee ? '　' + money(owe * b.fee) : '') + '</span>' : '') + '</td><td>' + money(Math.round(sum)) + '</td><td>' +
+        (paid.length < 12 ? '<button class="primary small" data-act="payDues" data-id="' + esc(b.id) + '">收款</button> ' : '') + edit + '</td></tr>';
     });
-    return moneyTabs('money/dues') + '<p><button class="ghost small" data-act="duesYear" data-id="' + (year - 1) + '">◀ 前一年</button> <b>' + (year - 1911) + ' 年</b> <button class="ghost small" data-act="duesYear" data-id="' + (year + 1) + '">下一年 ▶</button></p>' +
-      '<p class="total">本年度會費已收 <b>' + money(Math.round(total)) + '</b></p>' +
-      table(['委員', '月費', '已繳月份', '已繳金額', ''], rows, '還沒有委員名單。到「信徒資料」開啟該位信徒，按「修改資料」填「委員職稱」。') +
+    var html = '<h1>委員</h1><p><button class="primary" data-act="addMember">＋ 新增委員</button></p>';
+    var empty = '還沒有委員名單，按「新增委員」從信徒資料挑選。';
+    if (!books) return html + table(['委員', '電話', ''], rows, empty);
+    return html + '<p><button class="ghost small" data-act="duesYear" data-id="' + (year - 1) + '">◀ 前一年</button> <b>' + (year - 1911) + ' 年</b> <button class="ghost small" data-act="duesYear" data-id="' + (year + 1) + '">下一年 ▶</button></p>' +
+      '<p class="total">委員 ' + members.length + ' 位　本年度會費已收 <b>' + money(Math.round(total)) + '</b>　有欠費 ' + late + ' 位</p>' +
+      table(['委員', '月費', '繳費進度', '已繳金額', ''], rows, empty) +
       '<h2>繳款紀錄</h2>' + table(['收款日期', '委員', '月份', '金額', '方式', ''], records.map(function (e) {
         var months = e.months.filter(function (m) { return +m.slice(0, 4) === year; }).map(function (m) { return +m.slice(5); });
         return '<tr><td>' + roc(e.date) + '</td><td>' + esc(believerName(e.memberId)) + '</td><td>' + monthsText(months) + '</td><td>' + money(e.amount) + '</td><td>' + esc(e.method) + '</td><td><button class="danger small" data-act="delEntry" data-id="' + esc(e.id) + '">刪除</button></td></tr>';
       }), '這一年還沒有繳款紀錄');
+  };
+  function memberForm(id) {
+    var b = id && S.get('believers', id);
+    var label = function (x) { return x.name + (x.mobile ? '（' + x.mobile + '）' : x.address ? '（' + x.address + '）' : ''); };
+    var d = modal(b ? '修改委員：' + b.name : '新增委員',
+      (b ? '<input type="hidden" name="believerId" value="' + esc(id) + '">' : '<label class="wide">信徒 *<input type="search" name="who" autocomplete="off" placeholder="打姓名、電話或地址搜尋"></label><input type="hidden" name="believerId"><p class="who"></p>') +
+      '<div class="grid">' + field(b ? '委員職稱（清空就從名單移除）' : '委員職稱 *', 'committee', b ? committeeTitle(b) : '委員', 'maxlength="20"') + field('每月會費', 'fee', b && b.fee || '', 'type="number" min="0"') + '</div>',
+      function (v) {
+        if (!v.believerId) return '請從搜尋結果點選信徒（新信徒請先到「信徒資料」新增）';
+        if (!b && !v.committee.trim()) return '請填委員職稱';
+        S.put('believers', { id: v.believerId, committee: v.committee.trim(), fee: Number(v.fee) || 0 });
+      });
+    if (!b) bindPicker(d, S.all('believers').filter(function (x) { return !committeeTitle(x); }).sort(byZh(function (x) { return x.name; })), label);
   }
   function duesForm(id) {
     var b = S.get('believers', id), year = duesYear(), paid = paidMonths(id, year);
@@ -767,7 +800,6 @@
   pages.money = function (sub) {
     if (!canBooks()) return '<h1>會計</h1><p class="empty">你沒有查看會計的權限，請聯絡管理員</p>';
     if (sub === 'claims' || sub === 'income') return claimsPage(sub === 'income');
-    if (sub === 'dues') return duesPage();
     if (sub !== 'lamps') return ledgerPage();
     var lamps = lampsOf(view.year), rows = lampTypes().map(function (t) {
       var l = lamps.filter(function (x) { return x.typeId === t.id; });
@@ -1022,6 +1054,8 @@
     newExpense: function () { entryForm({}, '支出'); },
     editEntry: function (id) { entryForm(S.get('ledger', id)); },
     payDues: function (id) { duesForm(id); },
+    addMember: function () { memberForm(); },
+    editMember: function (id) { memberForm(id); },
     duesYear: function (id) { view.duesYear = +id; render(); },
     delEntry: function (id) { if (confirm('刪除這筆帳？')) S.del('ledger', id); },
     ledgerCsv: function () {
