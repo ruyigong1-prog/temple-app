@@ -61,9 +61,33 @@
     return '<span class="tag">屬' + C.animal(x.lunar.y) + '</span><span class="tag">虛歲 ' + (year - x.lunar.y + 1) + '</span>' +
       (t.length ? '<span class="tag warn">' + t.join('') + '太歲</span>' : '');
   }
+  // 備註裡的「關係人：王小明(女兒)」＝這位是王小明的女兒
+  function sameName(n) { return String(n || '').replace(/\s/g, '').replace(/烱/g, '炯').replace(/穂/g, '穗').replace(/栢/g, '柏'); }
+  function relatives(b) {
+    var all = S.all('believers'), out = [];
+    var parse = function (x) {
+      var re = /關係人：([^；(（]+)[(（]([^)）]+)[)）]/g, m, list = [];
+      while ((m = re.exec(x.note || ''))) list.push({ name: m[1].trim(), rel: m[2].trim() });
+      return list;
+    };
+    parse(b).forEach(function (r) {
+      if (sameName(r.name) === sameName(b.name)) return;
+      var hit = all.filter(function (x) { return sameName(x.name) === sameName(r.name); });
+      out.push({ p: hit.length === 1 ? hit[0] : null, name: r.name, text: '本人是其' + r.rel, friend: /友$/.test(r.rel) });
+    });
+    all.forEach(function (x) {
+      if (x.id === b.id) return;
+      parse(x).forEach(function (r) {
+        if (sameName(r.name) === sameName(b.name)) out.push({ p: x, name: x.name, text: r.rel, friend: /友$/.test(r.rel) });
+      });
+    });
+    return out;
+  }
+  // 同戶家人＋有親屬關係的人（友人不算），點燈時可一起勾選
   function family(b) {
-    if (!b.familyId) return [b];
-    return S.all('believers').filter(function (x) { return x.familyId === b.familyId; })
+    var list = !b.familyId ? [b] : S.all('believers').filter(function (x) { return x.familyId === b.familyId; });
+    relatives(b).forEach(function (r) { if (r.p && !r.friend && !list.some(function (x) { return x.id === r.p.id; })) list.push(r.p); });
+    return list
       .sort(function (a, c) { return (a.id === a.familyId ? 0 : 1) - (c.id === c.familyId ? 0 : 1) || String(a.createdAt).localeCompare(String(c.createdAt)); });
   }
   function matches(b, q) {
@@ -382,6 +406,8 @@
       '<p>' + ageTags(b, view.year) + ' <span class="muted">（' + yearLabel(view.year) + '）</span></p>' +
       '<dl>' + [['性別', b.gender], ['手機', b.mobile], ['市話', b.phone], ['委員職稱', committeeTitle(b)], ['地址', b.address], ['生日', [lunarText(b), solarText(b)].filter(Boolean).join('　／　')], ['備註', b.note]]
         .map(function (x) { return x[1] ? '<dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd>' : ''; }).join('') + '</dl>' +
+      '<div class="head"><h2>關係人</h2><button data-act="linkKin" data-id="' + esc(id) + '">＋ 連結現有信徒</button></div>' +
+      table(['姓名（點選查看）', '關係'], relatives(b).map(function (r) { return '<tr><td>' + (r.p ? link(r.p.id) : esc(r.name) + ' <span class="muted">（名單裡沒有）</span>') + '</td><td>' + esc(r.text) + '</td></tr>'; }), '尚未記錄關係人') +
       '<div class="head"><h2>同戶家人</h2><button data-act="addFamily" data-id="' + esc(id) + '">＋ 新增家人</button></div>' +
       table(['姓名', '稱謂', '生日（農曆／國曆）', ''], fam.filter(function (m) { return m.id !== id; }).map(function (m) { return '<tr><td>' + link(m.id) + '</td><td>' + esc(m.relation) + '</td><td>' + esc(lunarText(m)) + '<br>' + esc(solarText(m)) + '</td><td>' + ageTags(m, view.year) + '</td></tr>'; }), '尚未建立同戶家人') +
       '<h2>點燈紀錄</h2>' + table(['年度', '燈別', '金額', '收款'], lamps.map(function (l) { return lampRow(l, false); })) +
@@ -579,6 +605,19 @@
         return '<tr><td>' + roc(e.date) + '</td><td>' + esc(believerName(e.memberId)) + '</td><td>' + monthsText(months) + '</td><td>' + money(e.amount) + '</td><td>' + esc(e.method) + '</td><td><button class="danger small" data-act="delEntry" data-id="' + esc(e.id) + '">刪除</button></td></tr>';
       }), '這一年還沒有繳款紀錄');
   };
+  function kinForm(id) {
+    var b = S.get('believers', id);
+    var label = function (x) { return x.name + (x.mobile ? '（' + x.mobile + '）' : x.address ? '（' + x.address + '）' : ''); };
+    var d = modal('連結 ' + b.name + ' 的關係人',
+      '<label class="wide">信徒 *<input type="search" name="who" autocomplete="off" placeholder="打姓名、電話或地址搜尋"></label><input type="hidden" name="believerId"><p class="who"></p>' +
+      select('這位是 ' + esc(b.name) + ' 的', 'rel', ['配偶', '兒子', '女兒', '父親', '母親', '哥哥', '弟弟', '姊姊', '妹妹', '爺爺', '奶奶', '外公', '外婆', '孫子', '孫女', '親戚', '友'], '配偶'),
+      function (v) {
+        if (!v.believerId) return '請從搜尋結果點選信徒（新信徒請先到「信徒資料」新增）';
+        var x = S.get('believers', v.believerId);
+        S.put('believers', { id: x.id, note: [x.note, '關係人：' + b.name + '(' + v.rel + ')'].filter(Boolean).join('；') });
+      });
+    bindPicker(d, S.all('believers').filter(function (x) { return x.id !== id; }).sort(byZh(function (x) { return x.name; })), label);
+  }
   function memberForm(id) {
     var b = id && S.get('believers', id);
     var label = function (x) { return x.name + (x.mobile ? '（' + x.mobile + '）' : x.address ? '（' + x.address + '）' : ''); };
@@ -1065,6 +1104,7 @@
     editEntry: function (id) { entryForm(S.get('ledger', id)); },
     payDues: function (id) { duesForm(id); },
     addMember: function () { memberForm(); },
+    linkKin: function (id) { kinForm(id); },
     editMember: function (id) { memberForm(id); },
     duesYear: function (id) { view.duesYear = +id; render(); },
     delEntry: function (id) { if (confirm('刪除這筆帳？')) S.del('ledger', id); },
