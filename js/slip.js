@@ -70,6 +70,7 @@
   if (!cfg.cloudUrl) { $('#state').textContent = '線上填寫尚未啟用'; return; }
   if (!key) { $('#state').textContent = '連結不完整，請向本宮索取完整連結'; return; }
   document.title = label;
+  $('#titleLabel').textContent = (income ? '名稱' : '項目') + ' *';
   $('#whoLabel').textContent = (income ? '繳款人名稱' : '請款人名稱') + ' *';
   $('#methodLabel').textContent = income ? '收款方式' : '付款方式';
   $('#payeeBox').hidden = income;

@@ -531,7 +531,7 @@
     var list = slips(income).sort(function (a, b) { return rank(a) - rank(b) || String(b.createdAt).localeCompare(String(a.createdAt)); });
     var btn = function (act, id, text, cls) { return '<button class="' + cls + ' small" data-act="' + act + '" data-id="' + esc(id) + '">' + text + '</button> '; };
     return moneyTabs(income ? 'money/income' : 'money/claims') + '<p><button class="primary" data-act="' + (income ? 'newSlip' : 'newClaim') + '">＋ 新增' + (income ? '入帳單' : '請款單') + '</button> <button data-act="slipLink" data-id="' + (income ? 'in' : 'out') + '">填寫連結</button></p>' +
-      table(['單號／日期', income ? '繳款人' : '請款人', income ? '名稱' : '名稱／廠商', '用途／附件', '金額', '狀態／操作'], list.map(function (c) {
+      table(['單號／日期', income ? '繳款人' : '請款人', income ? '名稱' : '項目／廠商', '用途／附件', '金額', '狀態／操作'], list.map(function (c) {
         var ops = '';
         if (slipOpen(c)) ops = (isAdmin() ? btn('payClaim', c.id, income ? '已收款' : '付款完成', 'primary') : '') + btn('editClaim', c.id, '修改', 'ghost') + (isAdmin() && !income ? btn('rejectClaim', c.id, '退回', 'danger') : '') + btn('delClaim', c.id, '刪除', 'danger');
         if (c.status === 'paid' && isAdmin()) ops += btn('voidClaim', c.id, '作廢', 'danger');
@@ -630,7 +630,7 @@
     var cats = catOptions(income ? 'in' : 'out', c.category).filter(function (x) { return x !== OPENING; });
     var me = S.cloud && S.auth.me(), files = (c.files || []).slice(), busy = false;
     var d = modal((c.id ? '修改' : '新增') + label,
-      '<div class="grid">' + field(who + ' *', 'applicant', c.applicant || (!income && me ? me.name : ''), 'required maxlength="30"') + field('名稱 *', 'title', c.title, 'required maxlength="50"') + field('金額 *', 'amount', c.amount, 'type="number" min="1" required') +
+      '<div class="grid">' + field(who + ' *', 'applicant', c.applicant || (!income && me ? me.name : ''), 'required maxlength="30"') + field(income ? '名稱 *' : '項目 *', 'title', c.title, 'required maxlength="50"') + field('金額 *', 'amount', c.amount, 'type="number" min="1" required') +
       (income ? '' : field('廠商名稱 *', 'payee', c.payee, 'required maxlength="50"')) + field(income ? '收款日期' : '請款日期', 'date', c.date || today(), 'type="date" required') +
       select('類別', 'category', cats, c.category) +
       select(income ? '收款方式' : '付款方式', 'method', ['現金', '匯款', '其他'], c.method || '現金') + '</div>' +
@@ -640,7 +640,7 @@
         if (busy) return '附件還在上傳，請稍候';
         if (!(Number(v.amount) > 0)) return '請填金額';
         var payee = (v.payee || '').trim();
-        if (!v.title.trim() || !v.item.trim() || !v.applicant.trim() || (!income && !payee)) return (income ? '名稱、用途、' : '名稱、廠商名稱、用途、') + who + '都要填';
+        if (!v.title.trim() || !v.item.trim() || !v.applicant.trim() || (!income && !payee)) return (income ? '名稱、用途、' : '項目、廠商名稱、用途、') + who + '都要填';
         var id = c.id || S.uid(), no = c.no || roc(v.date).replace(/\//g, '') + '-' + id.slice(-3).toUpperCase();
         S.put('claims', { id: id, no: no, status: 'pending', title: v.title.trim(), date: v.date, applicant: v.applicant.trim(), category: v.category, amount: Number(v.amount), payee: payee, type: income ? 'in' : 'out', method: v.method, item: v.item.trim(), files: assignCodes(files) });
       });
@@ -670,7 +670,7 @@
   }
   function printClaim(c) {
     var income = isIn(c), row = function (k, v) { return '<tr><th>' + k + '</th><td>' + esc(v) + '</td></tr>'; };
-    printHtml('<div class="receipt"><h1>' + esc(settings().name || '') + '　' + (income ? '入帳單' : '請款單') + '</h1><table>' + row('單號', c.no) + row('名稱', c.title || c.item) + (income ? '' : row('廠商名稱', c.payee)) + row('用途', c.item) + row('金額', money(c.amount)) +
+    printHtml('<div class="receipt"><h1>' + esc(settings().name || '') + '　' + (income ? '入帳單' : '請款單') + '</h1><table>' + row('單號', c.no) + row(income ? '名稱' : '項目', c.title || c.item) + (income ? '' : row('廠商名稱', c.payee)) + row('用途', c.item) + row('金額', money(c.amount)) +
       row(income ? '收款日期' : '請款日期', roc(c.date)) + row(income ? '繳款人名稱' : '請款人名稱', c.applicant) + row('類別', c.category) + row(income ? '收款方式' : '付款方式', c.method) + row('附件編號', fileCodes(c) || '無') +
       row('狀態', slipStatus(c) + (c.status === 'void' ? '（' + (c.voidReason || '') + '）' : '')) + (c.paidDate && !income ? row('付款日期', roc(c.paidDate)) : '') +
       '</table><p class="sign">' + (income ? '繳款人：＿＿＿＿　　經收：＿＿＿＿' : '請款人：＿＿＿＿　　會計：＿＿＿＿') + '</p></div>');
