@@ -175,18 +175,33 @@
   function consultForm(c, believerId) {
     c = c || { date: today(), believerId: believerId };
     var people = S.all('believers').sort(byZh(function (b) { return b.name; }));
-    modal(c.id ? '修改問事記錄' : '新增問事記錄',
-      '<div class="grid">' + select('信徒 *', 'believerId', [['', '請選擇']].concat(people.map(function (b) { return [b.id, b.name + (b.mobile ? '（' + b.mobile + '）' : b.address ? '（' + b.address + '）' : '')]; })), c.believerId) +
-      field('日期', 'date', c.date, 'type="date" required') + select('類別', 'category', CATEGORIES, c.category) +
+    var label = function (b) { return b.name + (b.mobile ? '（' + b.mobile + '）' : b.address ? '（' + b.address + '）' : ''); };
+    var chosen = c.believerId && S.get('believers', c.believerId);
+    var d = modal(c.id ? '修改問事記錄' : '新增問事記錄',
+      '<label class="wide">信徒 *<input type="search" name="who" autocomplete="off" placeholder="打姓名、電話或地址搜尋" value="' + esc(chosen ? label(chosen) : '') + '"></label><input type="hidden" name="believerId" value="' + esc(c.believerId || '') + '"><p class="who"></p>' +
+      '<div class="grid">' + field('日期', 'date', c.date, 'type="date" required') + select('類別', 'category', CATEGORIES, c.category) +
       field('主神／服務人員', 'staff', c.staff) + '</div>' +
       area('請示事項', 'question', c.question) + area('神明指示／處理方式', 'answer', c.answer, 4) +
       '<div class="grid">' + field('追蹤日期（回訪、還願、祭改）', 'followDate', c.followDate, 'type="date"') +
       '<label class="check"><input type="checkbox" name="done"' + (c.done ? ' checked' : '') + '>追蹤已完成</label></div>',
       function (v) {
-        if (!v.believerId) return '請選擇信徒（新信徒請先到「信徒資料」新增）';
+        if (!v.believerId) return '請從搜尋結果點選信徒（新信徒請先到「信徒資料」新增）';
+        delete v.who;
         v.done = !!v.done;
         S.put('consults', Object.assign({ id: c.id }, v));
       });
+    var box = $('[name=who]', d), idBox = $('[name=believerId]', d), list = $('.who', d), found = [];
+    var pick = function (b) { idBox.value = b.id; box.value = label(b); list.innerHTML = ''; };
+    box.oninput = function () {
+      var q = box.value.trim();
+      idBox.value = '';
+      // 姓名符合的排前面
+      found = q ? people.filter(function (b) { return matches(b, q); }).sort(function (a, b) { return (b.name.indexOf(q) >= 0) - (a.name.indexOf(q) >= 0); }) : [];
+      list.innerHTML = found.slice(0, 8).map(function (b, i) { return '<button type="button" class="ghost small" data-i="' + i + '">' + esc(label(b)) + '</button> '; }).join('') +
+        (q && !found.length ? '<span class="muted">找不到，請先到「信徒資料」新增</span>' : found.length > 8 ? '<span class="muted">還有 ' + (found.length - 8) + ' 位，請多打幾個字</span>' : '');
+    };
+    box.onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!idBox.value && found[0]) pick(found[0]); } };
+    list.onclick = function (e) { var t = e.target.closest('[data-i]'); if (t) pick(found[+t.dataset.i]); };
   }
   function consultCard(c, showName) {
     return '<article class="consult"><header><b>' + roc(c.date) + '</b>' + (showName ? ' ' + link(c.believerId) : '') + ' <span class="tag">' + esc(c.category) + '</span>' +
