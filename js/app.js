@@ -412,7 +412,7 @@
   // 類別清單：設定裡沒改過就用預設
   function catList(k) {
     var saved = (S.get('settings', 'cats') || {})[k];
-    return (saved || (k === 'in' ? INCOME_CATS : EXPENSE_CATS).map(function (n) { return { name: n }; })).map(function (c) { return { name: c.name, off: !!c.off }; });
+    return (saved || (k === 'in' ? INCOME_CATS : EXPENSE_CATS).map(function (n) { return { name: n }; })).map(function (c) { return { name: c.name, off: !!c.off, keys: c.keys != null ? c.keys : window.Subjects.KEYS[c.name] || '' }; });
   }
   // 下拉選單只列使用中的；舊紀錄原本的類別即使已停用或刪除也保留
   function catOptions(k, current) {
@@ -420,25 +420,37 @@
     if (current && names.indexOf(current) < 0) names.push(current);
     return names;
   }
+  function catKeys(k) { var m = {}; catList(k).forEach(function (c) { m[c.name] = c.keys; }); return m; }
+  // 同樣的品名以前記過哪個科目，就沿用（作廢、退回的單不算）
+  function pastCat(k) {
+    var kind = k === 'in' ? '收入' : '支出';
+    var rows = S.all('ledger').filter(function (e) { return e.kind === kind; })
+      .concat(S.all('claims').filter(function (c) { return isIn(c) === (k === 'in') && c.status !== 'void' && c.status !== 'rejected'; }))
+      .sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
+    return function (text) {
+      var hit = text && rows.filter(function (r) { return r.item === text || r.title === text; })[0];
+      return hit ? hit.category : '';
+    };
+  }
   function saveCats(k, list) { var v = { id: 'cats' }; v.in = catList('in'); v.out = catList('out'); v[k] = list; S.put('settings', v); }
   function catTable(k) {
     var btn = function (act, i, text, cls) { return '<button class="' + cls + ' small" data-act="' + act + '" data-id="' + k + ':' + i + '">' + text + '</button> '; };
     var title = k === 'in' ? '收入類別' : '支出類別';
     return '<div class="head"><h2>' + title + '</h2><button data-act="newCat" data-id="' + k + '">＋ 新增' + title + '</button></div>' +
-      table(['類別', '狀態', ''], catList(k).map(function (c, i) {
-        return '<tr><td>' + esc(c.name) + '</td><td>' + (c.off ? '停用' : '使用中') + '</td><td>' + (c.name === OPENING ? '<span class="muted">固定類別</span>' : btn('renameCat', i, '改名', 'ghost') + btn('toggleCat', i, c.off ? '啟用' : '停用', 'ghost') + btn('delCat', i, '刪除', 'danger')) + '</td></tr>';
+      table(['類別', '細項（品名對照）', '狀態', ''], catList(k).map(function (c, i) {
+        return '<tr><td>' + esc(c.name) + '</td><td class="muted">' + esc(c.keys) + '</td><td>' + (c.off ? '停用' : '使用中') + '</td><td>' + (c.name === OPENING ? '<span class="muted">固定類別</span>' : btn('renameCat', i, '修改', 'ghost') + btn('toggleCat', i, c.off ? '啟用' : '停用', 'ghost') + btn('delCat', i, '刪除', 'danger')) + '</td></tr>';
       }));
   }
   // 至少留一個可選的類別
   function keepsOne(list) { return list.some(function (c) { return !c.off && c.name !== OPENING; }); }
   function catForm(k, i) {
-    var list = catList(k), old = i == null ? '' : list[i].name;
-    modal((old ? '類別改名' : '新增' + (k === 'in' ? '收入' : '支出') + '類別'), field('名稱', 'name', old, 'required maxlength="12"') + (old ? '<p class="hint">已經記在這個類別的帳目和單據會一起改名。</p>' : ''),
+    var list = catList(k), old = i == null ? '' : list[i].name, keys = i == null ? '' : list[i].keys;
+    modal((old ? '修改類別' : '新增' + (k === 'in' ? '收入' : '支出') + '類別'), field('名稱', 'name', old, 'required maxlength="12"') + field('細項（品名有這些字就自動帶入，用、分開）', 'keys', keys, 'maxlength="200"') + (old ? '<p class="hint">改名時，已經記在這個類別的帳目和單據會一起改名。</p>' : ''),
       function (v) {
         var name = v.name.trim();
         if (!name) return '請填名稱';
         if (name !== old && list.some(function (c) { return c.name === name; })) return '已經有同名的類別';
-        if (!old) list.push({ name: name }); else list[i].name = name;
+        if (!old) list.push({ name: name, keys: v.keys.trim() }); else { list[i].name = name; list[i].keys = v.keys.trim(); }
         saveCats(k, list);
         if (old && name !== old) {
           var kind = k === 'in' ? '收入' : '支出';
@@ -488,7 +500,7 @@
   }
   function entryForm(e, kind) {
     var cats = catOptions((e.kind || kind) === '收入' ? 'in' : 'out', e.category);
-    modal((e.id ? '修改' : '記') + (e.kind || kind),
+    var d = modal((e.id ? '修改' : '記') + (e.kind || kind),
       '<div class="grid">' + field('日期', 'date', e.date || today(), 'type="date" required') + select('類別', 'category', cats, e.category) +
       field('金額', 'amount', e.amount, 'type="number" min="1" required') + select('方式', 'method', ['現金', '匯款', '其他'], e.method || '現金') + '</div>' + field('摘要', 'item', e.item, 'required maxlength="100"'),
       function (v) {
@@ -496,6 +508,8 @@
         if (!v.item.trim()) return '請填摘要';
         S.put('ledger', { id: e.id, kind: e.kind || kind, date: v.date, category: v.category, amount: Number(v.amount), method: v.method, item: v.item.trim() });
       });
+    var k = (e.kind || kind) === '收入' ? 'in' : 'out';
+    if (!e.id) window.Subjects.bind($('form', d), ['item'], cats, catKeys(k), pastCat(k));
   }
   function claimsPage(income) {
     var rank = function (c) { return slipOpen(c) ? 0 : c.status === 'paid' ? 1 : 2; };
@@ -615,6 +629,8 @@
         var id = c.id || S.uid(), no = c.no || roc(v.date).replace(/\//g, '') + '-' + id.slice(-3).toUpperCase();
         S.put('claims', { id: id, no: no, status: 'pending', title: v.title.trim(), date: v.date, applicant: v.applicant.trim(), category: v.category, amount: Number(v.amount), payee: payee, type: income ? 'in' : 'out', method: v.method, item: v.item.trim(), files: assignCodes(files) });
       });
+    var k = income ? 'in' : 'out';
+    if (!c.id) window.Subjects.bind($('form', d), ['title', 'item'], cats, catKeys(k), pastCat(k));
     var show = function () { $('.filelist', d).innerHTML = fileButtons(files, 'rm'); };
     show();
     $('.filelist', d).onclick = function (e) {

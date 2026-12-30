@@ -78,6 +78,7 @@
     $('#temple').textContent = (j.name ? j.name + '　' : '') + label;
     $('#state').textContent = '';
     ((j.cats && j.cats[income ? 'in' : 'out']) || CATS).forEach(function (c) { $('#category').add(new Option(c)); });
+    window.Subjects.bind($('#form'), ['title', 'item'], Array.from($('#category').options, function (o) { return o.value; }), j.cats && j.cats.keys);
     $('#form').hidden = false;
     $('#form').addEventListener('submit', submit);
   }).catch(function (e) { $('#state').textContent = '無法連線，請稍後再試（' + e.message + '）'; });
