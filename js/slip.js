@@ -6,7 +6,7 @@
   var q = new URLSearchParams(location.hash.slice(1));
   var income = q.get('t') === 'in', key = q.get('k') || '';
   var label = income ? '入帳單' : '請款單';
-  var CATS = income ? ['香油錢', '捐款', '法會收入', '金紙供品', '其他收入'] : ['香燭金紙', '供品', '水電瓦斯', '修繕', '法會支出', '人事酬勞', '文具雜支', '其他支出'];
+  var CATS = income ? ['緣金', '管委費', '活動費', '公關費'] : ['管委費', '水電費', '設置費', '租賃費', '文具費', '金香費', '活動費', '公關費', '花果費', '餐費', '茶水費', '場佈費', '雜支'];
 
   function post(body) {
     return fetch(cfg.cloudUrl, { method: 'POST', redirect: 'follow', cache: 'no-store', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
@@ -74,10 +74,10 @@
   $('#methodLabel').textContent = income ? '收款方式' : '付款方式';
   $('#payeeBox').hidden = income;
   $('[name=payee]').required = !income;
-  $('#category').innerHTML = CATS.map(function (c) { return '<option>' + c + '</option>'; }).join('');
   post({ action: 'publicInfo' }).then(function (j) {
     $('#temple').textContent = (j.name ? j.name + '　' : '') + label;
     $('#state').textContent = '';
+    ((j.cats && j.cats[income ? 'in' : 'out']) || CATS).forEach(function (c) { $('#category').add(new Option(c)); });
     $('#form').hidden = false;
     $('#form').addEventListener('submit', submit);
   }).catch(function (e) { $('#state').textContent = '無法連線，請稍後再試（' + e.message + '）'; });

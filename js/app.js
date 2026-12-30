@@ -406,8 +406,47 @@
     return receipts;
   }
   // ---------- 會計：收支帳與請款 ----------
-  var INCOME_CATS = ['香油錢', '捐款', '法會收入', '金紙供品', '期初結餘', '其他收入'];
-  var EXPENSE_CATS = ['香燭金紙', '供品', '水電瓦斯', '修繕', '法會支出', '人事酬勞', '文具雜支', '其他支出'];
+  var INCOME_CATS = ['緣金', '管委費', '活動費', '公關費', '期初結餘'];
+  var EXPENSE_CATS = ['管委費', '水電費', '設置費', '租賃費', '文具費', '金香費', '活動費', '公關費', '花果費', '餐費', '茶水費', '場佈費', '雜支'];
+  var OPENING = '期初結餘'; // 固定類別：公開填寫與入帳單不會出現
+  // 類別清單：設定裡沒改過就用預設
+  function catList(k) {
+    var saved = (S.get('settings', 'cats') || {})[k];
+    return (saved || (k === 'in' ? INCOME_CATS : EXPENSE_CATS).map(function (n) { return { name: n }; })).map(function (c) { return { name: c.name, off: !!c.off }; });
+  }
+  // 下拉選單只列使用中的；舊紀錄原本的類別即使已停用或刪除也保留
+  function catOptions(k, current) {
+    var names = catList(k).filter(function (c) { return !c.off; }).map(function (c) { return c.name; });
+    if (current && names.indexOf(current) < 0) names.push(current);
+    return names;
+  }
+  function saveCats(k, list) { var v = { id: 'cats' }; v.in = catList('in'); v.out = catList('out'); v[k] = list; S.put('settings', v); }
+  function catTable(k) {
+    var btn = function (act, i, text, cls) { return '<button class="' + cls + ' small" data-act="' + act + '" data-id="' + k + ':' + i + '">' + text + '</button> '; };
+    var title = k === 'in' ? '收入類別' : '支出類別';
+    return '<div class="head"><h2>' + title + '</h2><button data-act="newCat" data-id="' + k + '">＋ 新增' + title + '</button></div>' +
+      table(['類別', '狀態', ''], catList(k).map(function (c, i) {
+        return '<tr><td>' + esc(c.name) + '</td><td>' + (c.off ? '停用' : '使用中') + '</td><td>' + (c.name === OPENING ? '<span class="muted">固定類別</span>' : btn('renameCat', i, '改名', 'ghost') + btn('toggleCat', i, c.off ? '啟用' : '停用', 'ghost') + btn('delCat', i, '刪除', 'danger')) + '</td></tr>';
+      }));
+  }
+  // 至少留一個可選的類別
+  function keepsOne(list) { return list.some(function (c) { return !c.off && c.name !== OPENING; }); }
+  function catForm(k, i) {
+    var list = catList(k), old = i == null ? '' : list[i].name;
+    modal((old ? '類別改名' : '新增' + (k === 'in' ? '收入' : '支出') + '類別'), field('名稱', 'name', old, 'required maxlength="12"') + (old ? '<p class="hint">已經記在這個類別的帳目和單據會一起改名。</p>' : ''),
+      function (v) {
+        var name = v.name.trim();
+        if (!name) return '請填名稱';
+        if (name !== old && list.some(function (c) { return c.name === name; })) return '已經有同名的類別';
+        if (!old) list.push({ name: name }); else list[i].name = name;
+        saveCats(k, list);
+        if (old && name !== old) {
+          var kind = k === 'in' ? '收入' : '支出';
+          S.all('ledger').forEach(function (e) { if (e.kind === kind && e.category === old) S.put('ledger', { id: e.id, category: name }); });
+          S.all('claims').forEach(function (c) { if (isIn(c) === (k === 'in') && c.category === old) S.put('claims', { id: c.id, category: name }); });
+        }
+      });
+  }
   // 請款單（付錢）與入帳單（收錢）同存一張表，入帳單多一個 type: 'in'。approved 是舊版狀態，視同待處理
   function isIn(c) { return c.type === 'in'; }
   function slipStatus(c) {
@@ -448,7 +487,7 @@
       }), '這段期間沒有紀錄');
   }
   function entryForm(e, kind) {
-    var cats = (e.kind || kind) === '收入' ? INCOME_CATS : EXPENSE_CATS;
+    var cats = catOptions((e.kind || kind) === '收入' ? 'in' : 'out', e.category);
     modal((e.id ? '修改' : '記') + (e.kind || kind),
       '<div class="grid">' + field('日期', 'date', e.date || today(), 'type="date" required') + select('類別', 'category', cats, e.category) +
       field('金額', 'amount', e.amount, 'type="number" min="1" required') + select('方式', 'method', ['現金', '匯款', '其他'], e.method || '現金') + '</div>' + field('摘要', 'item', e.item, 'required maxlength="100"'),
@@ -559,10 +598,10 @@
     c = c || {};
     income = income || isIn(c);
     var who = income ? '繳款人名稱' : '請款人名稱', label = income ? '入帳單' : '請款單';
-    var cats = income ? INCOME_CATS.filter(function (x) { return x !== '期初結餘'; }) : EXPENSE_CATS;
+    var cats = catOptions(income ? 'in' : 'out', c.category).filter(function (x) { return x !== OPENING; });
     var me = S.cloud && S.auth.me(), files = (c.files || []).slice(), busy = false;
     var d = modal((c.id ? '修改' : '新增') + label,
-      '<div class="grid">' + field(who + ' *', 'applicant', c.applicant || (!income && me && me.name), 'required maxlength="30"') + field('名稱 *', 'title', c.title, 'required maxlength="50"') + field('金額 *', 'amount', c.amount, 'type="number" min="1" required') +
+      '<div class="grid">' + field(who + ' *', 'applicant', c.applicant || (!income && me ? me.name : ''), 'required maxlength="30"') + field('名稱 *', 'title', c.title, 'required maxlength="50"') + field('金額 *', 'amount', c.amount, 'type="number" min="1" required') +
       (income ? '' : field('廠商名稱 *', 'payee', c.payee, 'required maxlength="50"')) + field(income ? '收款日期' : '請款日期', 'date', c.date || today(), 'type="date" required') +
       select('類別', 'category', cats, c.category) +
       select(income ? '收款方式' : '付款方式', 'method', ['現金', '匯款', '其他'], c.method || '現金') + '</div>' +
@@ -754,6 +793,7 @@
       (S.cloud ? '<label class="check"><input type="checkbox" name="regOpen"' + (t.regOpen ? ' checked' : '') + '>開放信徒線上登記</label>' + field('線上登記的繳費說明（例：請於 7 日內至宮內繳費）', 'regNote', t.regNote, 'class="addr" maxlength="200"') + field('匯款帳號（銀行、帳號、戶名；信徒選匯款時顯示）', 'bank', t.bank, 'class="addr" maxlength="200"') : '') + '<div><button class="primary">儲存</button></div></form>' +
       '<div class="head"><h2>燈種與金額</h2><button data-act="newType">＋ 新增燈種</button></div>' +
       table(['燈種', '金額', '狀態', ''], lampTypes().map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + money(x.price) + '</td><td>' + (x.off ? '停用' : '使用中') + '</td><td><button class="ghost small" data-act="editType" data-id="' + esc(x.id) + '">修改</button> <button class="danger small" data-act="delType" data-id="' + esc(x.id) + '">刪除</button></td></tr>'; })) +
+      (isAdmin() ? catTable('in') + catTable('out') : '') +
       '<h2>備份</h2><p class="muted">' + (S.cloud ? '資料存在雲端硬碟，每天自動備份；這裡可另外下載一份。' : '目前資料只存在這台電腦的瀏覽器裡。清除瀏覽資料或電腦故障會遺失，請定期下載備份。') + '</p>' +
       '<p><button data-act="backup">下載備份檔</button> <label class="filebtn">從備份檔還原<input type="file" id="restore" accept=".json"></label></p>';
     if (conflicts.length) html += '<h2>同步衝突</h2><p class="muted">以下是你改過、但別人先一步修改而沒有套用的內容，請對照後手動補上。</p><pre>' + esc(conflicts.map(function (c) { return c.col + '：' + JSON.stringify(c.mine); }).join('\n')) + '</pre><button data-act="clearConflicts">我已處理完畢</button>';
@@ -884,6 +924,20 @@
     slipLink: function (type) { slipLink(type); },
     openFile: function (key) { openFile(key); },
     printClaim: function (id) { printClaim(S.get('claims', id)); },
+    newCat: function (k) { catForm(k); },
+    renameCat: function (id) { var p = id.split(':'); catForm(p[0], Number(p[1])); },
+    toggleCat: function (id) {
+      var p = id.split(':'), list = catList(p[0]);
+      list[p[1]].off = !list[p[1]].off;
+      if (!keepsOne(list)) return alert('至少要保留一個使用中的類別。');
+      saveCats(p[0], list);
+    },
+    delCat: function (id) {
+      var p = id.split(':'), list = catList(p[0]), name = list[p[1]].name;
+      list.splice(Number(p[1]), 1);
+      if (!keepsOne(list)) return alert('至少要保留一個使用中的類別。');
+      if (confirm('確定刪除類別「' + name + '」？已經記的帳目仍保留這個名稱。')) saveCats(p[0], list);
+    },
     newType: function () { typeForm(); },
     editType: function (id) { typeForm(S.get('lampTypes', id)); },
     delType: function (id) {
