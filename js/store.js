@@ -200,7 +200,9 @@
     });
     meta.seq = j.seq;
     // 權限改變：拿掉問事權限要清掉本機資料；重新開放要整份重抓
-    var had = auth.state.me.consult, hadBooks = !!auth.state.me.books;
+    // 存下來的登入資料若少了身分（會讓同步一直失敗），當成沒有權限處理，之後整份重抓
+    var prev = auth.state.me || { consult: false, books: false };
+    var had = prev.consult, hadBooks = !!prev.books;
     auth.state.me = j.me; auth.save();
     if (!j.me.consult && data.consults.size) {
       data.consults = new Map();

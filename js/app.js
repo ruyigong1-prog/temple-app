@@ -322,8 +322,8 @@
 
   function believerRows() {
     var list = S.all('believers').filter(function (b) { return matches(b, view.q); }).sort(byZh(function (b) { return b.name; }));
-    return table(['姓名', '手機／市話', '地址', '生日', ''], list.slice(0, 200).map(function (b) {
-      return '<tr><td>' + link(b.id) + (b.relation ? ' <span class="muted">' + esc(b.relation) + '</span>' : '') + '</td><td>' + esc(b.mobile || b.phone) + '</td><td>' + esc(b.address) + '</td><td>' + esc(lunarText(b)) + '</td><td>' + ageTags(b, view.year) + '</td></tr>';
+    return table(['姓名', '手機／市話', '地址', '生日（農曆／國曆）', ''], list.slice(0, 200).map(function (b) {
+      return '<tr><td>' + link(b.id) + (b.relation ? ' <span class="muted">' + esc(b.relation) + '</span>' : '') + '</td><td>' + esc(b.mobile || b.phone) + '</td><td>' + esc(b.address) + '</td><td>' + esc(lunarText(b)) + '<br>' + esc(solarText(b)) + '</td><td>' + ageTags(b, view.year) + '</td></tr>';
     }), view.q ? '找不到符合的信徒' : '還沒有信徒資料') + (list.length > 200 ? '<p class="hint">共 ' + list.length + ' 筆，只列出前 200 筆，請用搜尋縮小範圍。</p>' : '');
   }
   pages.believers = function () {
@@ -342,7 +342,7 @@
       '<dl>' + [['性別', b.gender], ['手機', b.mobile], ['市話', b.phone], ['地址', b.address], ['生日', [lunarText(b), solarText(b)].filter(Boolean).join('　／　')], ['備註', b.note]]
         .map(function (x) { return x[1] ? '<dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd>' : ''; }).join('') + '</dl>' +
       '<div class="head"><h2>同戶家人</h2><button data-act="addFamily" data-id="' + esc(id) + '">＋ 新增家人</button></div>' +
-      table(['姓名', '稱謂', '農曆生日', ''], fam.filter(function (m) { return m.id !== id; }).map(function (m) { return '<tr><td>' + link(m.id) + '</td><td>' + esc(m.relation) + '</td><td>' + esc(lunarText(m)) + '</td><td>' + ageTags(m, view.year) + '</td></tr>'; }), '尚未建立同戶家人') +
+      table(['姓名', '稱謂', '生日（農曆／國曆）', ''], fam.filter(function (m) { return m.id !== id; }).map(function (m) { return '<tr><td>' + link(m.id) + '</td><td>' + esc(m.relation) + '</td><td>' + esc(lunarText(m)) + '<br>' + esc(solarText(m)) + '</td><td>' + ageTags(m, view.year) + '</td></tr>'; }), '尚未建立同戶家人') +
       '<h2>點燈紀錄</h2>' + table(['年度', '燈別', '金額', '收款'], lamps.map(function (l) { return lampRow(l, false); })) +
       (canConsult() ? '<h2>問事紀錄</h2>' + (cons.length ? cons.map(function (c) { return consultCard(c, false); }).join('') : '<p class="empty">尚無問事紀錄</p>') : '') +
       '<p><button class="danger" data-act="delBeliever" data-id="' + esc(id) + '">刪除這位信徒</button></p>';
