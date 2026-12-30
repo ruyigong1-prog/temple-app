@@ -249,7 +249,7 @@
       var y = +$('[name=year]', d).value;
       $('tbody', d).innerHTML = members.map(function (m) {
         var x = birthOf(m), ts = x ? C.taisui(x.lunar.y, y) : [];
-        return '<tr><th>' + esc(m.name) + ' ' + (ts.length ? '<span class="tag warn">' + ts.join('') + '太歲</span>' : '') + '</th>' + types.map(function (t) {
+        return '<tr><th>' + esc(m.name) + ' ' + (ts.length ? '<span class="tag warn">' + ts.join('') + '太歲</span>' : '') + '<br><small class="muted">' + esc(lunarText(m) || '生日未填') + '</small></th>' + types.map(function (t) {
           var done = hasLamp(m.id, t.id, y);
           var on = !done && preset && preset.some(function (p) { return p[0] === m.id && p[1] === t.id; });
           return '<td><input type="checkbox" aria-label="' + esc(m.name + ' ' + t.name) + '" data-b="' + esc(m.id) + '" data-t="' + esc(t.id) + '"' + (done ? ' checked disabled title="已登記"' : on ? ' checked' : '') + '></td>';
@@ -786,9 +786,14 @@
   // 同名且（電話相同或生日相同）視為同一位
   function findBeliever(p, app) {
     var addr = function (s) { return String(s || '').replace(/\s/g, '').replace(/臺/g, '台'); };
-    return S.all('believers').find(function (b) {
-      return b.name === p.name && (digits(b.mobile) === digits(app.phone) || digits(b.phone) === digits(app.phone) || (addr(b.address) && addr(b.address) === addr(app.address)) ||(p.bY && b.bCal === p.bCal && b.bY === p.bY && b.bM === p.bM && b.bD === p.bD));
+    var same = S.all('believers').filter(function (b) { return b.name === p.name; });
+    var strong = same.find(function (b) {
+      return (digits(b.mobile) === digits(app.phone) || digits(b.phone) === digits(app.phone) || (addr(b.address) && addr(b.address) === addr(app.address)) ||(p.bY && b.bCal === p.bCal && b.bY === p.bY && b.bM === p.bM && b.bD === p.bD));
     });
+    if (strong) return strong;
+    // 全名單只有一位同名、生日也不衝突，就視為同一位（確認畫面會標示，由人員核對）
+    var day = function (x) { return lunarText(x).split(' ').slice(0, 2).join(' '); };
+    if (same.length === 1 && (!p.bY || !same[0].bY || day(p) === day(same[0]))) return same[0];
   }
   function regUrl() { return new URL('register.html', location.href.split('#')[0]).href; }
   pages.online = function () {
@@ -801,7 +806,7 @@
     return head + (list.length ? list.map(function (a) {
       return '<article class="consult"><p><b>' + esc(a.contact) + '</b>　' + esc(a.phone) + '　<span class="tag">' + yearLabel(a.year) + '</span><span class="tag">編號 ' + esc(a.code) + '</span></p><p class="muted">' + esc(a.address) + '　' + roc(a.createdAt.slice(0, 10)) + ' 送出' + (a.pay ? '　繳費方式：<b>' + esc(a.pay) + '</b>' : '') + '</p>' +
         table(['點燈人', '生日', '燈別', ''], a.people.map(function (p) {
-          return '<tr><td>' + esc(p.name) + '</td><td>' + esc(lunarText(findBeliever(p, a) || {}) || lunarText(p) || '未填') + '</td><td>' + p.lamps.map(function (t) { return esc(typeName(t)); }).join('、') + '</td><td>' + (findBeliever(p, a) ? '<span class="tag ok">已有資料</span>' : '<span class="tag">新信徒</span>') + '</td></tr>';
+          return '<tr><td>' + esc(p.name) + '</td><td>' + esc(lunarText(findBeliever(p, a) || {}) || lunarText(p) || '未填') + '</td><td>' + p.lamps.map(function (t) { return esc(typeName(t)); }).join('、') + '</td><td>' + (findBeliever(p, a) ? '<span class="tag ok">已有資料</span><br><span class="muted">' + esc(findBeliever(p, a).address || '無地址') + '</span>' : '<span class="tag">新信徒</span>') + '</td></tr>';
         })) + (a.note ? '<p>備註：' + esc(a.note) + '</p>' : '') +
         '<p><button class="primary" data-act="approve" data-id="' + esc(a.id) + '">確認，建立點燈</button><button class="danger" data-act="reject" data-id="' + esc(a.id) + '">不受理</button></p></article>';
     }).join('') : '<p class="empty">沒有待確認的登記</p>');
