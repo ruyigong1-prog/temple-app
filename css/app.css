@@ -40,6 +40,10 @@ th, td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; v
 thead th { background: #f3ebdd; font-size: 14px; white-space: nowrap; }
 .matrix td, .matrix thead th { text-align: center; }
 .matrix tbody th { white-space: nowrap; }
+.months { display: grid; grid-template-columns: repeat(6, 24px); gap: 3px; margin-bottom: 4px; }
+.month { border: 1px solid var(--line); border-radius: 4px; text-align: center; font-size: 12px; line-height: 22px; color: #9a8f80; }
+.month.paid { background: #2f7d4a; border-color: #2f7d4a; color: #fff; }
+.month.owe { border-color: var(--red); color: var(--red); }
 .tag { display: inline-block; font-size: 12px; padding: 0 8px; margin: 1px 3px 1px 0; border-radius: 10px; background: #eee6d8; white-space: nowrap; }
 .tag.warn { background: #fde2d8; color: #a12a0c; }
 .tag.ok { background: #dcefd9; color: #24631a; }
