@@ -27,8 +27,10 @@
     <p><button type="button" id="add">＋ 再加一位</button></p>
     <div id="payBox" hidden>
       <h2>繳費方式</h2>
-      <label class="check"><input type="radio" name="pay" value="現金" checked>現金</label>
-      <label class="check"><input type="radio" name="pay" value="匯款">匯款</label>
+      <div class="payopts">
+        <label><input type="radio" name="pay" value="現金" checked>現金</label>
+        <label><input type="radio" name="pay" value="匯款">匯款</label>
+      </div>
       <p class="banner" id="bankInfo" hidden></p>
     </div>
     <label>備註<textarea name="note" rows="2" maxlength="200"></textarea></label>
