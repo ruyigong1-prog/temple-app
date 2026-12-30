@@ -184,15 +184,24 @@
   }
 
   // ---------- 問事表單 ----------
+  var DEITIES = '天上聖母、保安廣澤尊王';
+  // 下拉選項：固定名單＋以前記過的＋目前這筆的值
+  function choices(list, field, current) {
+    var all = [''].concat(list, S.all('consults').map(function (c) { return c[field]; }), current);
+    return all.filter(function (x, i) { return x != null && all.indexOf(x) === i; }).map(function (x) { return [x, x || '請選擇']; });
+  }
+  function deityList() { return (settings().deities || DEITIES).split(/[、,，\s]+/).filter(Boolean); }
   function consultForm(c, believerId) {
     c = c || { date: today(), believerId: believerId };
     var people = S.all('believers').sort(byZh(function (b) { return b.name; }));
     var label = function (b) { return b.name + (b.mobile ? '（' + b.mobile + '）' : b.address ? '（' + b.address + '）' : ''); };
     var chosen = c.believerId && S.get('believers', c.believerId);
+    var me = S.cloud && S.auth.me(), members = committee().map(function (b) { return b.name; });
+    var recorder = c.id ? c.recorder || '' : me && members.indexOf(me.name) >= 0 ? me.name : '';
     var d = modal(c.id ? '修改問事記錄' : '新增問事記錄',
       '<label class="wide">信徒 *<input type="search" name="who" autocomplete="off" placeholder="打姓名、電話或地址搜尋" value="' + esc(chosen ? label(chosen) : '') + '"></label><input type="hidden" name="believerId" value="' + esc(c.believerId || '') + '"><p class="who"></p>' +
       '<div class="grid">' + field('日期', 'date', c.date, 'type="date" required') + select('類別', 'category', CATEGORIES, c.category) +
-      field('主神／服務人員', 'staff', c.staff) + '</div>' +
+      select('主神', 'staff', choices(deityList(), 'staff', c.staff || ''), c.staff || '') + select('記錄人員', 'recorder', choices(members, 'recorder', recorder), recorder) + '</div>' +
       area('請示事項', 'question', c.question) + area('神明指示／處理方式', 'answer', c.answer, 4) +
       '<div class="grid">' + field('追蹤日期（回訪、還願、祭改）', 'followDate', c.followDate, 'type="date"') +
       '<label class="check"><input type="checkbox" name="done"' + (c.done ? ' checked' : '') + '>追蹤已完成</label></div>',
@@ -222,6 +231,7 @@
   function consultCard(c, showName) {
     return '<article class="consult"><header><b>' + roc(c.date) + '</b>' + (showName ? ' ' + link(c.believerId) : '') + ' <span class="tag">' + esc(c.category) + '</span>' +
       (c.staff ? ' <span class="muted">' + esc(c.staff) + '</span>' : '') +
+      (c.recorder ? ' <span class="muted">記錄：' + esc(c.recorder) + '</span>' : '') +
       (c.followDate ? ' <span class="tag ' + (c.done ? '' : 'warn') + '">追蹤 ' + roc(c.followDate) + (c.done ? ' ✓' : '') + '</span>' : '') +
       '<button class="ghost small" data-consult="' + esc(c.id) + '">修改</button></header>' +
       (c.question ? '<p><span class="muted">請示</span> ' + esc(c.question) + '</p>' : '') +
@@ -416,7 +426,7 @@
   };
   function consultList() {
     var q = view.cq.toLowerCase();
-    var list = S.all('consults').filter(function (c) { return !q || [believerName(c.believerId), c.category, c.question, c.answer, c.staff].join(' ').toLowerCase().indexOf(q) >= 0; })
+    var list = S.all('consults').filter(function (c) { return !q || [believerName(c.believerId), c.category, c.question, c.answer, c.staff, c.recorder].join(' ').toLowerCase().indexOf(q) >= 0; })
       .sort(function (a, b) { return b.date.localeCompare(a.date) || String(b.createdAt).localeCompare(String(a.createdAt)); });
     return list.length ? list.slice(0, 200).map(function (c) { return consultCard(c, true); }).join('') : '<p class="empty">沒有問事紀錄</p>';
   }
@@ -946,7 +956,7 @@
   // ---------- 設定 ----------
   pages.settings = function () {
     var t = settings(), conflicts = S.conflicts();
-    var html = '<h1>設定</h1><h2>宮廟資料（印在收據上）</h2><form id="temple" class="grid">' + field('宮廟名稱', 'name', t.name) + field('電話', 'phone', t.phone) + field('地址', 'address', t.address, 'class="addr"') +
+    var html = '<h1>設定</h1><h2>宮廟資料（印在收據上）</h2><form id="temple" class="grid">' + field('宮廟名稱', 'name', t.name) + field('電話', 'phone', t.phone) + field('地址', 'address', t.address, 'class="addr"') + field('問事的主神名單（用、分開）', 'deities', t.deities || DEITIES, 'class="addr" maxlength="200"') +
       (S.cloud ? '<label class="check"><input type="checkbox" name="regOpen"' + (t.regOpen ? ' checked' : '') + '>開放信徒線上登記</label>' + field('線上登記的繳費說明（例：請於 7 日內至宮內繳費）', 'regNote', t.regNote, 'class="addr" maxlength="200"') + field('匯款帳號（銀行、帳號、戶名；信徒選匯款時顯示）', 'bank', t.bank, 'class="addr" maxlength="200"') : '') + '<div><button class="primary">儲存</button></div></form>' +
       '<div class="head"><h2>燈種與金額</h2><button data-act="newType">＋ 新增燈種</button></div>' +
       table(['燈種', '金額', '狀態', ''], lampTypes().map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + money(x.price) + '</td><td>' + (x.off ? '停用' : '使用中') + '</td><td><button class="ghost small" data-act="editType" data-id="' + esc(x.id) + '">修改</button> <button class="danger small" data-act="delType" data-id="' + esc(x.id) + '">刪除</button></td></tr>'; })) +
