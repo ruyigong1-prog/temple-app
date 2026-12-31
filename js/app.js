@@ -22,6 +22,18 @@
   }
   function typeName(id) { var t = S.get('lampTypes', id); return t ? t.name : '（已刪除燈種）'; }
   function canConsult() { return !S.cloud || !!(S.auth.me() && S.auth.me().consult); }
+  // 這個帳號能不能進某一頁（問事、會計另外由雲端後端擋資料）
+  function canSee(page) {
+    if (!S.cloud) return page !== 'users';
+    var me = S.auth.me();
+    if (page === 'home') return true;
+    if (!me) return false;
+    if (me.role === 'admin') return true;
+    if (page === 'users') return false;
+    if (me.pages) return me.pages.indexOf(page) >= 0;
+    return page === 'consults' ? !!me.consult : page === 'money' ? !!me.books : true;
+  }
+  function pageOf(name) { return name === 'believer' ? 'believers' : name === 'online' || name === 'renew' ? 'lamps' : name; }
   function isAdmin() { return !S.cloud || !!(S.auth.me() && S.auth.me().role === 'admin'); }
   function defaultYear() {
     var l = C.todayLunar();
@@ -1006,7 +1018,6 @@
     if (S.cloud) {
       var me = S.auth.me();
       html += '<h2>帳號</h2><p>' + esc(me.name) + '（' + esc(me.email) + '）<button data-act="logout">登出</button></p>';
-      if (isAdmin()) html += '<div class="head"><h2>人員與權限</h2><button data-act="users">管理名單</button></div>';
     }
     return html;
   };
@@ -1018,17 +1029,58 @@
         S.put('lampTypes', { id: t.id, name: v.name.trim(), price: Number(v.price) || 0, off: !!v.off, order: t.order || Date.now() });
       });
   }
-  function usersForm() {
+  // ---------- 人員與權限（做法同檔期包材管理系統）----------
+  var PAGE_LIST = [['believers', '信徒資料'], ['consults', '問事記錄'], ['lamps', '點燈'], ['committee', '委員'], ['money', '會計（含委員會費）'], ['import', '匯入'], ['settings', '設定']];
+  var people = null, peopleLoading = false;
+  function pageTitle(id) { var p = PAGE_LIST.find(function (x) { return x[0] === id; }); return p ? p[1] : id; }
+  function lastLogin(t) {
+    if (!t) return '還沒登入過';
+    var d = Math.floor((Date.now() - t) / 86400000);
+    return d <= 0 ? '今天' : d + ' 天前';
+  }
+  function loadPeople() {
+    if (peopleLoading) return;
+    peopleLoading = true;
     S.api('users').then(function (j) {
-      modal('人員與權限', '<p class="hint">一行一位：Gmail, 名字, 可看問事(是/否), 可看會計(是/否)。管理員帳號固定在後端設定，不用列在這裡。</p>' +
-        area('名單', 'list', j.users.map(function (u) { return [u.email, u.name, u.consult ? '是' : '否', u.books ? '是' : '否'].join(', '); }).join('\n'), 8),
-        function (v) {
-          var users = v.list.split('\n').map(function (l) { return l.split(/[,，]/).map(function (s) { return s.trim(); }); }).filter(function (p) { return p[0]; })
-            .map(function (p) { return { email: p[0].toLowerCase(), name: p[1] || p[0], consult: p[2] === '是', books: p[3] === '是' }; });
-          if (users.some(function (u) { return !/^\S+@\S+\.\S+$/.test(u.email); })) return 'Email 格式有誤';
-          S.api('saveUsers', { users: users }).then(function () { alert('名單已更新'); }, function (e) { alert('儲存失敗：' + e.message); });
-        });
-    }, function (e) { alert('讀取失敗：' + e.message); });
+      peopleLoading = false;
+      // 雲端後端還是舊版時沒有 admins 欄位
+      people = j.admins ? j : { error: '雲端後端尚未更新' };
+      render();
+    }, function (e) { peopleLoading = false; people = { error: e.message }; render(); });
+  }
+  pages.users = function () {
+    var head = '<div class="head"><h1>人員與權限</h1><button class="primary" data-act="newUser">＋ 新增人員</button></div>';
+    if (!people) { loadPeople(); return head + '<p class="empty">讀取人員名單中…</p>'; }
+    if (people.error) return head + '<p class="empty">讀不到人員名單：' + esc(people.error) + '</p><p><button data-act="reloadUsers">重新讀取</button></p>';
+    var rows = people.users.map(function (u) {
+      var btn = function (act, text, cls) { return '<button class="' + cls + ' small" data-act="' + act + '" data-id="' + esc(u.email) + '">' + text + '</button> '; };
+      return '<tr><td><b>' + esc(u.name) + '</b><br><span class="muted">' + esc(u.email) + '</span></td><td><span class="tag' + (u.enabled ? ' ok' : '') + '">' + (u.enabled ? '啟用中' : '已停用') + '</span></td><td>' +
+        (u.pages.length ? u.pages.map(function (p) { return '<span class="tag">' + esc(pageTitle(p)) + '</span>'; }).join(' ') : '<span class="muted">只能看首頁</span>') + '</td><td><span class="muted">' + lastLogin(u.lastLogin) + '</span></td><td>' +
+        btn('editUser', '修改權限', 'primary') + btn('toggleUser', u.enabled ? '停用' : '啟用', 'ghost') + btn('delUser', '刪除', 'danger') + '</td></tr>';
+    });
+    return head + '<p class="banner">把同事的 Gmail 加進名單、勾選能用的頁面，同事打開網站用 Google 登入就能進來，不用另外設密碼。不在名單的人看不到任何資料。</p>' +
+      table(['姓名／Gmail', '狀態', '可以使用的頁面', '最後登入', ''], rows, '還沒有人員，按「新增人員」輸入同事的 Gmail。') +
+      '<h2>管理員</h2><p>' + people.admins.map(function (m) { return '<span class="tag warn">' + esc(m) + '</span>'; }).join(' ') + '</p><p class="muted">管理員可用全部頁面，在雲端後端指定，這裡不能修改。</p>' +
+      '<p class="muted">「問事記錄」和「會計」沒勾選的人，資料也不會傳到他的裝置；其他頁面的勾選只控制畫面上看不看得到。</p>';
+  };
+  function findUser(email) { return people.users.find(function (u) { return u.email === email; }); }
+  function saveUser(action, data) {
+    S.api(action, data).then(function (j) { people = j; render(); }, function (e) { alert('儲存失敗：' + e.message); });
+  }
+  function userForm(u) {
+    var have = u ? u.pages : ['believers', 'lamps'];
+    modal(u ? '修改人員：' + u.name : '新增人員',
+      '<label class="wide">Gmail 地址 *<input name="email" type="email" maxlength="120" autocomplete="off" value="' + esc(u ? u.email : '') + '"' + (u ? ' readonly' : '') + '></label>' +
+      '<label class="wide">姓名（顯示用）<input name="name" maxlength="30" value="' + esc(u ? u.name : '') + '"></label>' +
+      '<p><b>可以使用的頁面</b>（首頁登入後都看得到）</p><div class="grid">' + PAGE_LIST.map(function (p) {
+        return '<label class="check"><input type="checkbox" name="p_' + p[0] + '"' + (have.indexOf(p[0]) >= 0 ? ' checked' : '') + '>' + p[1] + '</label>';
+      }).join('') + '</div>',
+      function (v) {
+        var email = v.email.trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return 'Gmail 地址格式不對';
+        if (!u && (findUser(email) || people.admins.some(function (m) { return m.toLowerCase() === email; }))) return '這個 Gmail 已經在名單裡了';
+        saveUser('userSave', { email: email, name: v.name.trim(), enabled: u ? u.enabled : true, pages: PAGE_LIST.map(function (p) { return p[0]; }).filter(function (p) { return v['p_' + p]; }) });
+      });
   }
 
   // 先選信徒再點燈
@@ -1162,19 +1214,31 @@
     backup: function () { download('宮廟資料備份_' + today() + '.json', JSON.stringify(S.exportAll()), 'application/json'); },
     clearConflicts: function () { S.clearConflicts(); },
     logout: function () { S.auth.logout(); },
-    users: usersForm
+    newUser: function () { if (people && !people.error) userForm(); },
+    reloadUsers: function () { people = null; render(); },
+    editUser: function (id) { userForm(findUser(id)); },
+    toggleUser: function (id) {
+      var u = findUser(id);
+      if (u.enabled && !confirm('停用「' + u.name + '」後，這個人馬上不能讀取資料、不能登入。確定嗎？')) return;
+      saveUser('userSave', { email: u.email, name: u.name, pages: u.pages, enabled: !u.enabled });
+    },
+    delUser: function (id) { var u = findUser(id); if (confirm('確定刪除「' + u.name + '」嗎？刪除後要再用就得重新新增。')) saveUser('userDelete', { email: u.email }); }
   };
 
   // ---------- 路由與事件 ----------
   function render() {
     var parts = location.hash.replace(/^#\//, '').split('/'), name = pages[parts[0]] ? parts[0] : 'home';
-    $('#main').innerHTML = pages[name](parts[1]);
+    // 離開人員頁就丟掉名單，下次重新讀
+    if (name !== 'users') people = null;
+    $('#main').innerHTML = canSee(pageOf(name)) ? pages[name](parts[1]) : '<p class="empty">你沒有這一頁的權限，需要的話請找管理員</p>';
     $$('nav a').forEach(function (a) {
       var on = a.getAttribute('href') === '#/' + (name === 'believer' ? 'believers' : name === 'online' || name === 'renew' ? 'lamps' : name);
       a.classList.toggle('on', on);
     });
-    $('nav a[href="#/consults"]').hidden = !canConsult();
-    $('nav a[href="#/money"]').hidden = !canBooks();
+    $$('nav a').forEach(function (a) {
+      var page = a.getAttribute('href').slice(2);
+      a.hidden = !canSee(page) || (page === 'consults' && !canConsult()) || (page === 'money' && !canBooks());
+    });
     var n = pendingApps().length;
     $('#pendingCount').hidden = !n;
     $('#pendingCount').textContent = n;

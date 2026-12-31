@@ -202,7 +202,7 @@
     // 權限改變：拿掉問事權限要清掉本機資料；重新開放要整份重抓
     // 存下來的登入資料若少了身分（會讓同步一直失敗），當成沒有權限處理，之後整份重抓
     var prev = auth.state.me || { consult: false, books: false };
-    var had = prev.consult, hadBooks = !!prev.books;
+    var had = prev.consult, hadBooks = !!prev.books, hadPages = String(prev.pages);
     auth.state.me = j.me; auth.save();
     if (!j.me.consult && data.consults.size) {
       data.consults = new Map();
@@ -221,7 +221,7 @@
     } else if (j.me.books && !hadBooks) { meta.seq = 0; refetch = true; }
     await write(Array.from(touched.values()), true);
     setStatus(pendingCount() ? 'pending' : 'ok');
-    if (touched.size || had !== j.me.consult || hadBooks !== !!j.me.books) emit();
+    if (touched.size || had !== j.me.consult || hadBooks !== !!j.me.books || hadPages !== String(j.me.pages)) emit();
     if (pendingCount() || refetch) schedule();
   }
   function schedule() {
