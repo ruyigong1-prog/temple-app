@@ -890,7 +890,7 @@
     var addr = function (s) { return String(s || '').replace(/\s/g, '').replace(/臺/g, '台'); };
     var same = S.all('believers').filter(function (b) { return b.name === p.name; });
     var strong = same.find(function (b) {
-      return (digits(b.mobile) === digits(app.phone) || digits(b.phone) === digits(app.phone) || (addr(b.address) && addr(b.address) === addr(app.address)) ||(p.bY && b.bCal === p.bCal && b.bY === p.bY && b.bM === p.bM && b.bD === p.bD));
+      return (digits(b.mobile) === digits(app.phone) || digits(b.phone) === digits(app.phone) || (addr(b.address) && addr(b.address) === addr(p.address || app.address)) ||(p.bY && b.bCal === p.bCal && b.bY === p.bY && b.bM === p.bM && b.bD === p.bD));
     });
     if (strong) return strong;
     // 全名單只有一位同名、生日也不衝突，就視為同一位（確認畫面會標示，由人員核對）
@@ -908,7 +908,7 @@
     return head + (list.length ? list.map(function (a) {
       return '<article class="consult"><p><b>' + esc(a.contact) + '</b>　' + esc(a.phone) + '　<span class="tag">' + yearLabel(a.year) + '</span><span class="tag">編號 ' + esc(a.code) + '</span></p><p class="muted">' + esc(a.address) + '　' + roc(a.createdAt.slice(0, 10)) + ' 送出' + (a.pay ? '　繳費方式：<b>' + esc(a.pay) + '</b>' : '') + '</p>' +
         table(['點燈人', '生日', '燈別', ''], a.people.map(function (p) {
-          return '<tr><td>' + esc(p.name) + '</td><td>' + esc(lunarText(findBeliever(p, a) || {}) || lunarText(p) || '未填') + '</td><td>' + p.lamps.map(function (t) { return esc(typeName(t)); }).join('、') + '</td><td>' + (findBeliever(p, a) ? '<span class="tag ok">已有資料</span><br><span class="muted">' + esc(findBeliever(p, a).address || '無地址') + '</span>' : '<span class="tag">新信徒</span>') + '</td></tr>';
+          return '<tr><td>' + esc(p.name) + (p.address && p.address !== a.address ? '<br><span class="muted">' + esc(p.address) + '</span>' : '') + '</td><td>' + esc(lunarText(findBeliever(p, a) || {}) || lunarText(p) || '未填') + '</td><td>' + p.lamps.map(function (t) { return esc(typeName(t)); }).join('、') + '</td><td>' + (findBeliever(p, a) ? '<span class="tag ok">已有資料</span><br><span class="muted">' + esc(findBeliever(p, a).address || '無地址') + '</span>' : '<span class="tag">新信徒</span>') + '</td></tr>';
         })) + (a.note ? '<p>備註：' + esc(a.note) + '</p>' : '') +
         '<p><button class="primary" data-act="approve" data-id="' + esc(a.id) + '">確認，建立點燈</button><button class="danger" data-act="reject" data-id="' + esc(a.id) + '">不受理</button></p></article>';
     }).join('') : '<p class="empty">沒有待確認的登記</p>');
@@ -923,7 +923,7 @@
     a.people.forEach(function (p, i) {
       var b = found[i], bid = b ? b.id : S.uid() + i;
       if (!familyId) familyId = bid;
-      if (!b) ops.push(['believers', { id: bid, name: p.name, gender: p.gender, mobile: a.phone, phone: '', address: a.address, relation: '', note: '', hour: p.hour, bCal: p.bCal, bY: p.bY, bM: p.bM, bD: p.bD, bLeap: p.bLeap, familyId: a.people.length > 1 || known ? familyId : null }]);
+      if (!b) ops.push(['believers', { id: bid, name: p.name, gender: p.gender, mobile: a.phone, phone: '', address: p.address || a.address, relation: '', note: '', hour: p.hour, bCal: p.bCal, bY: p.bY, bM: p.bM, bD: p.bD, bLeap: p.bLeap, familyId: a.people.length > 1 || known ? familyId : null }]);
       // 舊信徒沿用原有生日；原本沒有的才補上這次填的
       if (b && !b.bY && p.bY) ops.push(['believers', { id: b.id, bCal: p.bCal, bY: p.bY, bM: p.bM, bD: p.bD, bLeap: p.bLeap }]);
       p.lamps.forEach(function (t) {

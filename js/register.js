@@ -26,9 +26,17 @@
       '<label>月<input data-f="bM" inputmode="numeric" maxlength="2"></label>' +
       '<label>日<input data-f="bD" inputmode="numeric" maxlength="2"></label>' +
       '<label class="check"><input type="checkbox" data-f="bLeap">閏月</label></div>' +
+      '<label>地址 *<input data-f="address" required maxlength="100"></label>' +
+      '<label class="check"><input type="checkbox" data-f="same">與聯絡人相同</label>' +
       '<div class="lamps">' + info.lamps.map(function (l) { return '<label class="check"><input type="checkbox" data-lamp="' + esc(l.id) + '" data-price="' + Number(l.price) + '">' + esc(l.name) + ' ' + money(l.price) + '</label>'; }).join('') + '</div>' +
       (n > 1 ? '<button type="button" class="ghost small" data-remove>移除這位</button>' : '');
     $('#people').appendChild(d);
+    // 勾「與聯絡人相同」就不用再打一次
+    var same = $('[data-f="same"]', d), box = $('[data-f="address"]', d);
+    same.addEventListener('change', function () {
+      box.disabled = same.checked;
+      box.value = same.checked ? $('#form').elements.address.value : '';
+    });
   }
   function total() {
     var on = $$('[data-lamp]:checked');
@@ -46,6 +54,8 @@
       if (!ok) throw new Error((p.name || '點燈人') + ' 的生日不正確，請確認年月日（或全部留空）');
       p.bY = y; p.bM = +m; p.bD = +dd; p.bLeap = leap;
     }
+    p.address = v('same') ? $('#form').elements.address.value.trim() : v('address');
+    if (!p.address) throw new Error('請填寫 ' + (p.name || '點燈人') + ' 的地址，或勾選「與聯絡人相同」');
     if (!p.lamps.length) throw new Error('請幫 ' + (p.name || '每位點燈人') + ' 至少勾選一盞燈');
     return p;
   }
@@ -94,6 +104,9 @@
       $('#payBox').addEventListener('change', function (e) { $('#bankInfo').hidden = e.target.value !== '匯款'; });
     }
     $('#add').onclick = addPerson;
+    $('#form').elements.address.addEventListener('input', function (e) {
+      $$('.person').forEach(function (d) { if ($('[data-f="same"]', d).checked) $('[data-f="address"]', d).value = e.target.value; });
+    });
     $('#people').addEventListener('click', function (e) { if (e.target.closest('[data-remove]')) { e.target.closest('.person').remove(); total(); } });
     $('#form').addEventListener('change', total);
     $('#form').addEventListener('submit', submit);
